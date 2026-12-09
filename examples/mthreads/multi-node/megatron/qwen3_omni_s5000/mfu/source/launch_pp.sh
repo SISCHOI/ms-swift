@@ -371,7 +371,33 @@ if [[ "${P2P_UNIT:-0}" == 1 ]]; then
     grep -q "export QWEN_P2P_UNIT=1" "$dir/project/scripts/run_train_megatron.sh" || { echo "P2P_UNIT env did not apply" >&2; exit 2; }
 fi
 
-    # GC_FREEZE=1: collect and then gc.freeze() the long-lived objects at the start of training, so the
+    # OPT_PAGING=1: keep the Adam moments in host memory between steps, so micro-batch 2 can run without
+# turning attention recompute back on (qwen_opt_paging.py). Costs one round trip of the moment bytes
+# per step; OPT_PAGING_DEBUG=1 prints that cost for the first few steps.
+cp "$src"/qwen_opt_paging.py "$dir/project/scripts/qwen_opt_paging.py"
+if ! grep -q "install_opt_paging()" "$dir/project/scripts/sft_main.py"; then
+    sed -i 's/^    install_no_core_attn_recompute()$/    install_no_core_attn_recompute()\n    if __import__("os").environ.get("QWEN_OPT_PAGING") == "1":\n        from qwen_opt_paging import install as install_opt_paging\n        install_opt_paging()/' "$dir/project/scripts/sft_main.py"
+fi
+grep -q "install_opt_paging()" "$dir/project/scripts/sft_main.py" || { echo "OPT_PAGING install sed did not apply" >&2; exit 2; }
+if [[ "${OPT_PAGING:-0}" == 1 ]]; then
+    sed -i "s/^export PYTHONUNBUFFERED=1$/export PYTHONUNBUFFERED=1\nexport QWEN_OPT_PAGING=1/" "$dir/project/scripts/run_train_megatron.sh"
+    grep -q "export QWEN_OPT_PAGING=1" "$dir/project/scripts/run_train_megatron.sh" || { echo "OPT_PAGING env did not apply" >&2; exit 2; }
+fi
+if [[ "${OPT_PAGING_DEBUG:-0}" == 1 ]]; then
+    sed -i "s/^export QWEN_OPT_PAGING=1$/export QWEN_OPT_PAGING=1\nexport QWEN_OPT_PAGING_DEBUG=1/" "$dir/project/scripts/run_train_megatron.sh"
+fi
+# OPT_PROBE=1: print the optimizer tree and the size of its Adam moments before the first step
+# (qwen_opt_probe.py). Used to size the host-resident moment paging that micro-batch 2 needs.
+cp "$src"/qwen_opt_probe.py "$dir/project/scripts/qwen_opt_probe.py"
+if ! grep -q "install_opt_probe()" "$dir/project/scripts/sft_main.py"; then
+    sed -i 's/^    install_no_core_attn_recompute()$/    install_no_core_attn_recompute()\n    if __import__("os").environ.get("QWEN_OPT_PROBE") == "1":\n        from qwen_opt_probe import install as install_opt_probe\n        install_opt_probe()/' "$dir/project/scripts/sft_main.py"
+fi
+grep -q "install_opt_probe()" "$dir/project/scripts/sft_main.py" || { echo "OPT_PROBE install sed did not apply" >&2; exit 2; }
+if [[ "${OPT_PROBE:-0}" == 1 ]]; then
+    sed -i "s/^export PYTHONUNBUFFERED=1$/export PYTHONUNBUFFERED=1\nexport QWEN_OPT_PROBE=1/" "$dir/project/scripts/run_train_megatron.sh"
+    grep -q "export QWEN_OPT_PROBE=1" "$dir/project/scripts/run_train_megatron.sh" || { echo "OPT_PROBE env did not apply" >&2; exit 2; }
+fi
+# GC_FREEZE=1: collect and then gc.freeze() the long-lived objects at the start of training, so the
 # generational collector stops re-scanning the model on every older-generation pass
 # (qwen_gc_freeze.py). swift only disables the collector under --manual-gc, which this recipe does
 # not pass, so the default collector is live during steps. GC_DEBUG=1 prints its counters per step.
@@ -609,7 +635,7 @@ fi
         sed -i "s/^export PYTHONUNBUFFERED=1$/export PYTHONUNBUFFERED=1\nexport QWEN_HOST_LEAD=1/" "$dir/project/scripts/run_train_megatron.sh"
         grep -q "QWEN_HOST_LEAD=1" "$dir/project/scripts/run_train_megatron.sh" || { echo "HOST_LEAD env did not apply" >&2; exit 2; }
     fi    # MBS=<n>: micro_batch_size n (samples per micro-batch). The global batch stays at
-    # MB_PER_RANK * mbs * world, so a bigger micro-batch means fewer micro-batches per step and
+    # MB_PER_RANK is the number of SEQUENCES per rank per step (8 DP ranks => global batch = MB_PER_RANK * 8).
     # each expert call sees n x more tokens: the expert weights (the dominant DRAM traffic on this
     # bandwidth-bound model, 96.6% DRAM at baseline) are read once per call instead of n times.
     # Costs activation memory: n x the per-micro-batch activations.
@@ -706,7 +732,7 @@ PY
     # the 400 GbE ports (172.21.4.x, ens13np0) do 4 GB/s vs 2.6 on bond0 but are only same-subnet among 32.16/.17/.20.
     find "$dir/project" -type f -print0 | sort -z | xargs -0 sha256sum > "$dir/source.sha256"
     printf 'model=qwen\nvariant=%s\nhost=%s\nimage=%s\nsteps=%s\nprofile=%s\nport=%s\nnnodes=%s\npp=%s\nep=%s\nmb_per_rank=%s\nglobal_batch=%s\nrecomp=%s\nmoe_window=%s\nlayout=%s\nrouter_dtype=%s\nskip_rank1=%s\ngloo_p2p=%s\nrdma=%s\nace=%s\ntcp_ifname=%s\ndispatcher=%s\nstaged_at=%s\n' \
-        "$VARIANT" "$(hostname -s)" "$image" "$STEPS" "$PROFILE" "$PORT" "$NNODE" "$NNODE" "$EP" "$MB_PER_RANK" "$(( MB_PER_RANK * ${MBS:-1} * 8 ))" \
+        "$VARIANT" "$(hostname -s)" "$image" "$STEPS" "$PROFILE" "$PORT" "$NNODE" "$NNODE" "$EP" "$MB_PER_RANK" "$(( MB_PER_RANK * 8 ))" \
         "$RECOMP" "$MOE_WINDOW" "$LAYOUT" "$ROUTER_DTYPE" "$SKIP_RANK1" "$GLOO_P2P" "$SFT_RDMA" "${ACE:-0}" "$TCP_IFNAME" "${DISPATCHER:-allgather}" "$(date -Is)" > "$dir/trial.env"
     printf '%s\n' "$MASTER_ADDR" > "$dir/master.addr"
 else
