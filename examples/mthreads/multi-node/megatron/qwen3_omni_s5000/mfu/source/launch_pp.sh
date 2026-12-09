@@ -371,7 +371,23 @@ if [[ "${P2P_UNIT:-0}" == 1 ]]; then
     grep -q "export QWEN_P2P_UNIT=1" "$dir/project/scripts/run_train_megatron.sh" || { echo "P2P_UNIT env did not apply" >&2; exit 2; }
 fi
 
-    # TOKEN_LOSS=1: the output layer and the cross entropy run only on the supervised positions, which
+    # GC_FREEZE=1: collect and then gc.freeze() the long-lived objects at the start of training, so the
+# generational collector stops re-scanning the model on every older-generation pass
+# (qwen_gc_freeze.py). swift only disables the collector under --manual-gc, which this recipe does
+# not pass, so the default collector is live during steps. GC_DEBUG=1 prints its counters per step.
+cp "$src"/qwen_gc_freeze.py "$dir/project/scripts/qwen_gc_freeze.py"
+if ! grep -q "install_gc_freeze()" "$dir/project/scripts/sft_main.py"; then
+    sed -i 's/^    install_no_core_attn_recompute()$/    install_no_core_attn_recompute()\n    if __import__("os").environ.get("QWEN_GC_FREEZE") == "1":\n        from qwen_gc_freeze import install as install_gc_freeze\n        install_gc_freeze()/' "$dir/project/scripts/sft_main.py"
+fi
+grep -q "install_gc_freeze()" "$dir/project/scripts/sft_main.py" || { echo "GC_FREEZE install sed did not apply" >&2; exit 2; }
+if [[ "${GC_FREEZE:-0}" == 1 ]]; then
+    sed -i "s/^export PYTHONUNBUFFERED=1$/export PYTHONUNBUFFERED=1\nexport QWEN_GC_FREEZE=1/" "$dir/project/scripts/run_train_megatron.sh"
+    grep -q "export QWEN_GC_FREEZE=1" "$dir/project/scripts/run_train_megatron.sh" || { echo "GC_FREEZE env did not apply" >&2; exit 2; }
+fi
+if [[ "${GC_DEBUG:-0}" == 1 ]]; then
+    sed -i "s/^export QWEN_GC_FREEZE=1$/export QWEN_GC_FREEZE=1\nexport QWEN_GC_DEBUG=1/" "$dir/project/scripts/run_train_megatron.sh"
+fi
+# TOKEN_LOSS=1: the output layer and the cross entropy run only on the supervised positions, which
 # is about 907 of the 8,192 positions in this fixture (qwen_token_loss.py). One GPU, real shapes:
 # forward+backward 69.9 -> 9.9 ms per micro-batch and 13.2 -> 2.6 GiB peak, loss bit-identical.
 cp "$src"/qwen_token_loss.py "$dir/project/scripts/qwen_token_loss.py"
