@@ -706,7 +706,7 @@ PY
     # the 400 GbE ports (172.21.4.x, ens13np0) do 4 GB/s vs 2.6 on bond0 but are only same-subnet among 32.16/.17/.20.
     find "$dir/project" -type f -print0 | sort -z | xargs -0 sha256sum > "$dir/source.sha256"
     printf 'model=qwen\nvariant=%s\nhost=%s\nimage=%s\nsteps=%s\nprofile=%s\nport=%s\nnnodes=%s\npp=%s\nep=%s\nmb_per_rank=%s\nglobal_batch=%s\nrecomp=%s\nmoe_window=%s\nlayout=%s\nrouter_dtype=%s\nskip_rank1=%s\ngloo_p2p=%s\nrdma=%s\nace=%s\ntcp_ifname=%s\ndispatcher=%s\nstaged_at=%s\n' \
-        "$VARIANT" "$(hostname -s)" "$image" "$STEPS" "$PROFILE" "$PORT" "$NNODE" "$NNODE" "$EP" "$MB_PER_RANK" "$(( MB_PER_RANK * 8 ))" \
+        "$VARIANT" "$(hostname -s)" "$image" "$STEPS" "$PROFILE" "$PORT" "$NNODE" "$NNODE" "$EP" "$MB_PER_RANK" "$(( MB_PER_RANK * ${MBS:-1} * 8 ))" \
         "$RECOMP" "$MOE_WINDOW" "$LAYOUT" "$ROUTER_DTYPE" "$SKIP_RANK1" "$GLOO_P2P" "$SFT_RDMA" "${ACE:-0}" "$TCP_IFNAME" "${DISPATCHER:-allgather}" "$(date -Is)" > "$dir/trial.env"
     printf '%s\n' "$MASTER_ADDR" > "$dir/master.addr"
 else
