@@ -160,6 +160,47 @@ def _staged_irecv(tensor, src, stream="fwd"):
                       f"irecv {tuple(tensor.shape)} {tensor.dtype} {stream} <- rank {src}")
 
 
+# --- PP transport "roce_pairs": one two-rank MCCL RoCE group per cross-node GPU pair -----------
+# A single MCCL communicator holding eight local ranks crashes at IB init on this stack
+# ("*** stack smashing detected ***", reproduced 2026-12-09 and again today), so the pipeline
+# exchange uses eight independent two-rank groups instead: rank i <-> rank i+stride. Measured in
+# isolation at 8 ranks/node: 32 MiB one way 1.12-2.33 ms over NET/IB/.../GDRDMA, against
+# 18-26 ms for MCCL's Socket path and 35-38 ms for the TCP transport. Tensors stay on the device;
+# RoCE writes GPU memory directly, so there is no host staging in this path.
+_ROCE_PAIR = {"group": None, "my": None, "peer": None, "stride": None}
+
+
+def _pair_grank(dst):
+    """Group-relative rank inside [i, i+stride]: the lower global rank is group rank 0."""
+    return 1 if int(dst) > int(_ROCE_PAIR["my"]) else 0
+
+
+def _pair_isend(tensor, dst, stream="fwd"):
+    return dist.isend(tensor, _pair_grank(dst), group=_ROCE_PAIR["group"])
+
+
+def _pair_irecv(tensor, src, stream="fwd"):
+    return dist.irecv(tensor, _pair_grank(src), group=_ROCE_PAIR["group"])
+
+
+def _build_roce_pairs():
+    stride = int(_ROCE_PAIR["stride"] or _ranks_per_node)
+    rank, world = dist.get_rank(), dist.get_world_size()
+    pairs = [(i, i + stride) for i in range(min(stride, world)) if i + stride < world]
+    if not pairs:
+        print("QWEN_ROCE_PAIRS: no cross-node pair in this topology", flush=True)
+        return
+    # Every rank creates every pair group, in the same order: dist.new_group is a collective.
+    groups = [dist.new_group(list(p), backend="mccl") for p in pairs]
+    idx = rank % stride
+    pair = pairs[idx]
+    _ROCE_PAIR.update(group=groups[idx], my=rank, peer=(pair[1] if rank == pair[0] else pair[0]))
+    if idx in (0, 1):
+        print(f"QWEN_ROCE_PAIRS active: rank {rank} pair {list(pair)} peer {_ROCE_PAIR['peer']} "
+              f"(group rank {_pair_grank(_ROCE_PAIR['peer'])}), world {world}, stride {stride}",
+              flush=True)
+
+
 def install_faulthandler():
     """Dump every thread's stack on SIGUSR1 (QWEN_FAULTHANDLER=1), for hangs in collectives."""
     if os.environ.get("QWEN_FAULTHANDLER", "0") != "1":
@@ -352,6 +393,9 @@ def install():
         if int(os.environ.get("RANK", "0")) == 0:
             print("QWEN_P2P_TRANSPORT=mccl: pipeline p2p left on torch.distributed (MCCL)", flush=True)
         return
+    if os.environ.get("QWEN_P2P_TRANSPORT", "tcp") == "roce_pairs":
+        global _staged_isend, _staged_irecv
+        _staged_isend, _staged_irecv = _pair_isend, _pair_irecv
     _pc._p2p_ops = _p2p_ops
     _pc._p2p_buf_ops = _p2p_ops
     # Megatron 0.19 selects _batched_p2p_ops at call time from the module globals
@@ -378,6 +422,8 @@ def install():
     def init_process_group(*args, **kwargs):
         result = original_init(*args, **kwargs)
         _gloo_group()
+        if os.environ.get("QWEN_P2P_TRANSPORT", "tcp") == "roce_pairs":
+            _build_roce_pairs()
         if _stream_split:
             _build_stream_groups()      # collective: every rank is here at the same point
         return result

@@ -34,6 +34,9 @@ previous="${QWEN_BASE:-trials/base}"
 : "${TRIAL:?}" "${VARIANT:?}" "${NODE_RANK:?}" "${MASTER_ADDR:?}" "${MB_PER_RANK:?}" "${RECOMP:?}"
 NNODE="${NNODE:-2}"; PORT="${PORT:-29670}"; STEPS="${STEPS:-10}"; PROFILE="${PROFILE:-0}"
 SKIP_RANK1="${SKIP_RANK1:-1}"; SFT_RDMA="${SFT_RDMA:-0}"; GLOO_P2P="${GLOO_P2P:-1}"
+# P2P_TRANSPORT=roce_pairs needs the RDMA devices mapped and the RoCE env set, which is what
+# SFT_RDMA=1 does in start_sft_node.sh; turn it on with the transport rather than asking for both.
+if [[ "${P2P_TRANSPORT:-}" == "roce_pairs" ]]; then SFT_RDMA=1; fi
 ROUTER_DTYPE="${ROUTER_DTYPE:-fp32}"; LAYOUT="${LAYOUT:-even}"; EP="${EP:-$NNODE}"; MOE_WINDOW="${MOE_WINDOW:-0}"
 QWEN_GLOO_DEBUG="${QWEN_GLOO_DEBUG:-0}"; QWEN_MEMPROFILE="${QWEN_MEMPROFILE:-0}"; TCP_IFNAME="${TCP_IFNAME:-}"; ACE="${ACE:-0}"
 [[ "$TRIAL" =~ ^[a-zA-Z0-9_-]+$ && "$NODE_RANK" =~ ^[0-9]+$ && "$NODE_RANK" -lt "$NNODE" ]]
@@ -520,6 +523,14 @@ fi
     if [[ -n "${P2P_TRANSPORT:-}" ]]; then
         sed -i "s/^export PYTHONUNBUFFERED=1$/export PYTHONUNBUFFERED=1\nexport QWEN_P2P_TRANSPORT=${P2P_TRANSPORT}/" "$dir/project/scripts/run_train_megatron.sh"
         grep -q "export QWEN_P2P_TRANSPORT=${P2P_TRANSPORT}\$" "$dir/project/scripts/run_train_megatron.sh" || { echo "P2P_TRANSPORT env did not apply" >&2; exit 2; }
+        if [[ "${P2P_TRANSPORT}" == "roce_pairs" ]]; then
+            # RoCE v2 must be stated explicitly: skipping the RoCE-version probe is what made the
+            # two-rank groups come up as NET/IB instead of falling back to Socket.
+            if ! grep -q "MCCL_IB_ROCE_VERSION_NUM" "$dir/project/scripts/run_train_megatron.sh"; then
+                sed -i "s/^export QWEN_P2P_TRANSPORT=roce_pairs\$/export QWEN_P2P_TRANSPORT=roce_pairs\nexport MCCL_IB_ROCE_VERSION_NUM=2/" "$dir/project/scripts/run_train_megatron.sh"
+            fi
+            grep -q "export MCCL_IB_ROCE_VERSION_NUM=2" "$dir/project/scripts/run_train_megatron.sh" || { echo "RoCE version env did not apply" >&2; exit 2; }
+        fi
     fi
     # GLOO_STREAMS=1: one 2-rank gloo group per (pipeline pair, direction), so sends and receives
     # stop sharing one tag counter. The interleaved overlap schedule posts them in different
