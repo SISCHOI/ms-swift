@@ -371,7 +371,18 @@ if [[ "${P2P_UNIT:-0}" == 1 ]]; then
     grep -q "export QWEN_P2P_UNIT=1" "$dir/project/scripts/run_train_megatron.sh" || { echo "P2P_UNIT env did not apply" >&2; exit 2; }
 fi
 
-    # NUMA_PIN=1: bind each rank to the CPUs belonging to its GPU's NUMA node
+    # ROPE_FUSED=1: compile the rope rotation into one fused pass (qwen_rope_fused.py). Measured on one
+# GPU with this model's shapes: eager 2.956 ms, composed torch 2.897 ms, torch.compile 1.926 ms.
+cp "$src"/qwen_rope_fused.py "$dir/project/scripts/qwen_rope_fused.py"
+if ! grep -q "install_rope_fused()" "$dir/project/scripts/sft_main.py"; then
+    sed -i 's/^    install_no_core_attn_recompute()$/    install_no_core_attn_recompute()\n    if __import__("os").environ.get("QWEN_ROPE_FUSED") == "1":\n        from qwen_rope_fused import install as install_rope_fused\n        install_rope_fused()/' "$dir/project/scripts/sft_main.py"
+fi
+grep -q "install_rope_fused()" "$dir/project/scripts/sft_main.py" || { echo "ROPE_FUSED install sed did not apply" >&2; exit 2; }
+if [[ "${ROPE_FUSED:-0}" == 1 ]]; then
+    sed -i "s/^export PYTHONUNBUFFERED=1$/export PYTHONUNBUFFERED=1\nexport QWEN_ROPE_FUSED=1/" "$dir/project/scripts/run_train_megatron.sh"
+    grep -q "export QWEN_ROPE_FUSED=1" "$dir/project/scripts/run_train_megatron.sh" || { echo "ROPE_FUSED env did not apply" >&2; exit 2; }
+fi
+# NUMA_PIN=1: bind each rank to the CPUs belonging to its GPU's NUMA node
 # (qwen_numa_pin.py). Logs the mapping, skips silently if the topology does not parse.
 cp "$src"/qwen_numa_pin.py "$dir/project/scripts/qwen_numa_pin.py"
 if ! grep -q "install_numa_pin()" "$dir/project/scripts/sft_main.py"; then
