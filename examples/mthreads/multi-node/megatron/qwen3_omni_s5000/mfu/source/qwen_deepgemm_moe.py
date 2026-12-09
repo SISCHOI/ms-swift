@@ -42,10 +42,11 @@ import triton.language as tl
 _ENABLED = os.environ.get("QWEN_DEEPGEMM", "0") == "1"
 # The grouped GEMM's cost follows the padded capacity, not the real rows (r260: fc1 3.5 ms at
 # capacity 1.6x against 1.54 ms in the microbenchmark at the real 65,536 rows), so every point of
-# margin is paid on every call: r265 ran 94 s/step at 2.0x against the TE path's 82-84 s. The
-# largest aligned layout seen is 88,576 rows = 1.35x the mean (r265, rank 0; every rank reports
-# its own maximum per step since r266). 1.4x leaves 3.6% over that.
-_MARGIN = float(os.environ.get("QWEN_DEEPGEMM_CAP_MARGIN", "1.4"))
+# margin is paid on every call: r265 ran 94 s/step at 2.0x against the TE path's 82-84 s, and that
+# is why this path is not the champion. 1.4x is NOT safe: r266 died with a MUSA invalid-device
+# error on a node1 rank, i.e. some expert slice needs more than 91,776 rows; the largest max seen
+# anywhere with a 2.0x capacity is 88,576 rows. Default 2.0 is the safe value.
+_MARGIN = float(os.environ.get("QWEN_DEEPGEMM_CAP_MARGIN", "2.0"))
 _CHECK_EVERY = int(os.environ.get("QWEN_DEEPGEMM_CHECK_EVERY", "0"))   # 0: derive from micro-batches per step
 _STATS = {"calls": 0, "reported": False}
 _FLAG = {}            # device counters read once per step: overflow, max aligned rows
