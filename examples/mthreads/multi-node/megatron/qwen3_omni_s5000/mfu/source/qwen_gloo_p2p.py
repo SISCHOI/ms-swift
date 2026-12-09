@@ -346,6 +346,12 @@ def install():
     global _pinned_ok
     if getattr(_pc, "_gloo_patched", False):
         return
+    # QWEN_P2P_TRANSPORT=mccl leaves Megatron's own isend/irecv (MCCL point-to-point) in place, so
+    # the champion can be A/B'd against MCCL p2p directly. Nothing else changes.
+    if os.environ.get("QWEN_P2P_TRANSPORT", "tcp") == "mccl":
+        if int(os.environ.get("RANK", "0")) == 0:
+            print("QWEN_P2P_TRANSPORT=mccl: pipeline p2p left on torch.distributed (MCCL)", flush=True)
+        return
     _pc._p2p_ops = _p2p_ops
     _pc._p2p_buf_ops = _p2p_ops
     # Megatron 0.19 selects _batched_p2p_ops at call time from the module globals

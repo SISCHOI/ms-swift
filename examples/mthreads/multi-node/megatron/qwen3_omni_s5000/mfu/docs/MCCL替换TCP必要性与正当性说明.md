@@ -163,3 +163,58 @@ gloo 换成和自研传输一样的 pageable 中转后不再受锁页问题影�
 **问：那为什么不把 MCCL 修好？**
 
 答：修好它当然更好。第一条（多进程 IB 初始化）和第三条（真正的 pinned 内存）都在 MCCL / torch_musa 手里，不在训练框架这一层。本文的意思是：在它们被修好之前，训练要跑起来只能换数据面；修好之后，`P2P_TRANSPORT` 切回去即可。
+
+## P2P 单测（12/09 晚）：一处必须更正
+
+评审方质疑"TCP 换 MCCL 是否必要"。为此把跨节点点对点单独拉出来做成可复现的单测，结论对本文第二节（"Socket 路径上的大消息"）**不利，必须更正**。
+
+### 怎么复现
+
+```bash
+# 每个节点各起一个容器，参数与训练一致：--runtime=mthreads --network=host --shm-size=16g \
+#   --ulimit memlock=-1 --ulimit nofile=65536 --pids-limit 65536，MCCL_SOCKET_IFNAME=bond0
+node_rank=0|1 TAG=... MODE=mccl_p2p|tcp_p2p|mccl_coll NPROC=1|8 RDMA=0|1|prod \
+  bash source/run_p2p_unit.sh
+```
+
+`RDMA=prod` 就是训练容器的做法（不映射 `/dev/infiniband`、不设任何 `MCCL_IB_*`，让 MCCL 自己回退）；`RDMA=1` 映射设备并钉住 RoCE（`MCCL_IB_HCA=mlx5_4:1`、`GID_INDEX=3`）。
+
+### 隔离测量（2026-12-09 18:50–19:00，两台空闲节点）
+
+| 配置 | 32 MiB 单向 | 说明 |
+| --- | ---: | --- |
+| MCCL **RoCE**，2 节点 × 1 rank | **1.01 ms**（33 GB/s） | `NET/IB [0]mlx5_4:1/RoCE`，GDR 正常。网卡与 RDMA 完全没问题 |
+| MCCL **RoCE**，2 节点 × **8 rank** | **崩溃** | 两节点均 `*** stack smashing detected ***: terminated`。这就是训练用的 rank 数 |
+| MCCL **Socket**，2 节点 × 1 rank | 8.48 ms（3.9 GB/s） | `via NET/Socket/0` |
+
+RoCE 在 1 rank/节点时把 32 MiB 干到 1 ms，说明**"网卡不行"不成立**；但一上到 8 rank/节点就 `stack smashing`，说明**快的这条路上不了训练**。这一条与本文第二节一致，今天重新验证过。
+
+### 训练进程内的测量（最关键的对照）
+
+隔离容器里 MCCL 在 ≥2 rank/节点时起不来（初始化 ALLREDUCE 报 `unhandled system error`），而训练进程里 MCCL 是好的——所以把测量放进训练本身：在真实训练的 16 个 rank 上、第 1 步结束时，用两个 rank 的 MCCL 子组和自研 TCP 各做同一件事（32 MiB / 8 MiB ping-pong，5 轮），见 `qwen_p2p_unit.py`（开关 `P2P_UNIT=1`）。
+
+| 32 MiB 单向 | MCCL p2p | 自研 TCP |
+| --- | ---: | ---: |
+| rank 0 → rank 8 | **26.2 ms** | 37.9 ms |
+| rank 3 → rank 11 | **18.4 ms** | 34.6 ms |
+
+**MCCL 的 Socket p2p 比自研 TCP 更快，不是更慢。** 这与本文第二节"32 MiB 点对点往返 1.8–3.9 秒"直接冲突。
+
+### 端到端对照（冠军配置，同一天）
+
+| 试验 | PP 传输 | 稳态步时 | MFU @460 |
+| --- | --- | ---: | ---: |
+| r283（2 步） | **MCCL p2p**（`P2P_TRANSPORT=mccl`，不装传输补丁） | 81.81 s（第 2 步） | 21.31% |
+| r284（4 步） | **MCCL p2p** | **82.90 s**（82.19 / 81.57 / 84.95，sd 1.47） | 21.03% |
+| r282 | 自研 TCP | 82.59 s（第 2 步） | 21.11% |
+| r270 / r271 / r276 / r278（四条原样） | 自研 TCP | 80.95 / 81.57 / 81.89 / 81.68 s | 21.29–21.54% |
+
+**结论：双机冠军上 MCCL p2p 与自研 TCP 分不出差别。** MCCL 两次 81.8 / 82.9 s，TCP 五条 80.95 / 81.57 / 81.68 / 81.89 / 82.59 s：MCCL 的均值约高 0.7 s（0.9%），标准差 1.5 s，落在同窗口的波动内。
+
+### 更正与新的边界
+
+1. **撤回"32 MiB 要 1.8–3.9 秒"作为现状描述。** 那个数字来自 4 机时期、走锁页中转（随后被证明是伪锁页）的整条路径，不能代表今天双机 Socket p2p 的能力（18–26 ms）。
+2. **仍然成立的是两条**：RoCE 在 8 rank/节点下初始化崩溃（今天复现，`stack smashing`），所以训练只能用 Socket；伪锁页（`VmLck` 16 kB / `VmPin` 0）会让**任何**依赖锁页中转的路径出现秒级长尾。
+3. **不成立的是"TCP 因此更快"**：在双机冠军上两者等价。TCP 的价值只剩下这些地方——4 机单条流水线（3 跳、更多进程争用，尚未用 MCCL 重测）、以及需要 overlap/交错调度而 MCCL p2p 契约不满足的场合（r236 那次是 TCP 侧死锁，不是 MCCL，故这条也未被证明）。
+
+**给决策的建议**：双机冠军可以把默认传输改回 MCCL（少一套自研代码、同样快），把 TCP 保留为"4 机/overlap 场景"的可选项；若要改，先跑 r284 这样的 4 步对照确认真实差异再动。所有原始日志在 `collect/p2p_unit_*/` 与 `trials/r28[1-4]_p2p_*/`。
