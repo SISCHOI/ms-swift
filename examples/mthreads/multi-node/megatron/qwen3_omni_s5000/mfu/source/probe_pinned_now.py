@@ -62,4 +62,4 @@ for name, host, nonblank in (("pinned", pin, False), ("pageable", page, True)):
         host.copy_(src, non_blocking=nonblank)
     torch.musa.synchronize()
     dt = (time.perf_counter() - t0) / 5
-    print(f"D2H 128 MB via {name}: {dt * 1e3:.1f} ms -> {N / 2 / dt / MB:.2f} GB/s")
+    print(f"D2H 128 MB via {name}: {dt * 1e3:.1f} ms -> {N / 2 / dt / 1e9:.2f} GB/s")
