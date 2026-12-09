@@ -143,7 +143,7 @@ def main():
 
     # Attention implementation: the encoder declares _supports_sdpa; the eager path splits Q/K/V with
     # a data-dependent list, which also blocks compilation. Compare the whole tower under SDPA.
-    for impl in ("sdpa",):
+    for impl in ("flash_attention_2",):
         try:
             model_sdpa = build(impl)
             print(f"attn_impl={impl} built, effective={getattr(model_sdpa.config, '_attn_implementation', '?')}")
@@ -169,6 +169,31 @@ def main():
             total_sdpa = sum(tot_sdpa.values()) / 3
             print(f"attn_impl={impl} total fwd+bwd {total_sdpa * 1e3:.2f} ms "
                   f"vs eager {total * 1e3:.2f} ms -> {total / total_sdpa:.2f}x")
+
+            # The flash branch replaces the data-dependent torch.split that blocked compilation, so try
+            # compiling the layer stack on top of it.
+            if impl == "flash_attention_2":
+                try:
+                    for layer in model_sdpa.layers:
+                        layer.forward = torch.compile(layer.forward, dynamic=False)
+                    tot_c = {"front": 0.0, "layers": 0.0, "head": 0.0, "bwd": 0.0}
+                    torch.musa.synchronize()
+                    for _ in range(3):
+                        out, tf, tl, th = forward_parts(model_sdpa, x)
+                        loss = out.float().pow(2).sum()
+                        t0 = time.perf_counter()
+                        loss.backward()
+                        torch.musa.synchronize()
+                        tot_c["bwd"] += time.perf_counter() - t0
+                        tot_c["front"] += tf
+                        tot_c["layers"] += tl
+                        tot_c["head"] += th
+                        model_sdpa.zero_grad(set_to_none=True)
+                    total_c = sum(tot_c.values()) / 3
+                    print(f"attn_impl={impl} + compiled layers total {total_c * 1e3:.2f} ms "
+                          f"vs eager {total * 1e3:.2f} ms -> {total / total_c:.2f}x")
+                except Exception as exc:  # noqa: BLE001
+                    print(f"compile after {impl} failed: {type(exc).__name__}: {str(exc)[:160]}")
             del model_sdpa
             torch.musa.empty_cache()
         except Exception as exc:  # noqa: BLE001
