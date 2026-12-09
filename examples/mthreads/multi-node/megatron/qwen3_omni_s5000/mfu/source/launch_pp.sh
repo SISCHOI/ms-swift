@@ -371,7 +371,18 @@ if [[ "${P2P_UNIT:-0}" == 1 ]]; then
     grep -q "export QWEN_P2P_UNIT=1" "$dir/project/scripts/run_train_megatron.sh" || { echo "P2P_UNIT env did not apply" >&2; exit 2; }
 fi
 
-    # OPT_PAGING=1: keep the Adam moments in host memory between steps, so micro-batch 2 can run without
+    # DATA_WAIT=1: time every next() on the training iterator and print the per-step wait
+# (qwen_data_wait.py). Measures whether the ~2.7 epoch crossings per step starve the pipeline.
+cp "$src"/qwen_data_wait.py "$dir/project/scripts/qwen_data_wait.py"
+if ! grep -q "install_data_wait()" "$dir/project/scripts/sft_main.py"; then
+    sed -i 's/^    install_no_core_attn_recompute()$/    install_no_core_attn_recompute()\n    if __import__("os").environ.get("QWEN_DATA_WAIT") == "1":\n        from qwen_data_wait import install as install_data_wait\n        install_data_wait()/' "$dir/project/scripts/sft_main.py"
+fi
+grep -q "install_data_wait()" "$dir/project/scripts/sft_main.py" || { echo "DATA_WAIT install sed did not apply" >&2; exit 2; }
+if [[ "${DATA_WAIT:-0}" == 1 ]]; then
+    sed -i "s/^export PYTHONUNBUFFERED=1$/export PYTHONUNBUFFERED=1\nexport QWEN_DATA_WAIT=1/" "$dir/project/scripts/run_train_megatron.sh"
+    grep -q "export QWEN_DATA_WAIT=1" "$dir/project/scripts/run_train_megatron.sh" || { echo "DATA_WAIT env did not apply" >&2; exit 2; }
+fi
+# OPT_PAGING=1: keep the Adam moments in host memory between steps, so micro-batch 2 can run without
 # turning attention recompute back on (qwen_opt_paging.py). Costs one round trip of the moment bytes
 # per step; OPT_PAGING_DEBUG=1 prints that cost for the first few steps.
 cp "$src"/qwen_opt_paging.py "$dir/project/scripts/qwen_opt_paging.py"
