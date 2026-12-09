@@ -371,7 +371,19 @@ if [[ "${P2P_UNIT:-0}" == 1 ]]; then
     grep -q "export QWEN_P2P_UNIT=1" "$dir/project/scripts/run_train_megatron.sh" || { echo "P2P_UNIT env did not apply" >&2; exit 2; }
 fi
 
-    # DEEPGEMM=1: the MoE experts on DeepGEMM's grouped GEMMs, which take the per-expert row counts
+    # TOKEN_LOSS=1: the output layer and the cross entropy run only on the supervised positions, which
+# is about 907 of the 8,192 positions in this fixture (qwen_token_loss.py). One GPU, real shapes:
+# forward+backward 69.9 -> 9.9 ms per micro-batch and 13.2 -> 2.6 GiB peak, loss bit-identical.
+cp "$src"/qwen_token_loss.py "$dir/project/scripts/qwen_token_loss.py"
+if ! grep -q "install_token_loss()" "$dir/project/scripts/sft_main.py"; then
+    sed -i 's/^    install_no_core_attn_recompute()$/    install_no_core_attn_recompute()\n    if __import__("os").environ.get("QWEN_TOKEN_LOSS") == "1":\n        from qwen_token_loss import install as install_token_loss\n        install_token_loss()/' "$dir/project/scripts/sft_main.py"
+fi
+grep -q "install_token_loss()" "$dir/project/scripts/sft_main.py" || { echo "TOKEN_LOSS install sed did not apply" >&2; exit 2; }
+if [[ "${TOKEN_LOSS:-0}" == 1 ]]; then
+    sed -i "s/^export PYTHONUNBUFFERED=1$/export PYTHONUNBUFFERED=1\nexport QWEN_TOKEN_LOSS=1/" "$dir/project/scripts/run_train_megatron.sh"
+    grep -q "export QWEN_TOKEN_LOSS=1" "$dir/project/scripts/run_train_megatron.sh" || { echo "TOKEN_LOSS env did not apply" >&2; exit 2; }
+fi
+# DEEPGEMM=1: the MoE experts on DeepGEMM's grouped GEMMs, which take the per-expert row counts
     # from device memory, with Triton kernels for permute / unpermute / SwiGLU: no counts.cpu() per
     # layer (qwen_deepgemm_moe.py). DG_MARGIN sets the row-capacity margin (default 1.25). Evidence
     # that it is in use: "QWEN_DEEPGEMM active" and one "QWEN_DEEPGEMM calls=..." line per step.
