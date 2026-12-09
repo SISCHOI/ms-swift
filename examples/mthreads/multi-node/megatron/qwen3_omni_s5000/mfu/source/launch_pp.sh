@@ -371,7 +371,18 @@ if [[ "${P2P_UNIT:-0}" == 1 ]]; then
     grep -q "export QWEN_P2P_UNIT=1" "$dir/project/scripts/run_train_megatron.sh" || { echo "P2P_UNIT env did not apply" >&2; exit 2; }
 fi
 
-    # EPOCH_PREFETCH=1: a background thread pulls micro-batches ahead so an epoch boundary does not
+    # NUMA_PIN=1: bind each rank to the CPUs belonging to its GPU's NUMA node
+# (qwen_numa_pin.py). Logs the mapping, skips silently if the topology does not parse.
+cp "$src"/qwen_numa_pin.py "$dir/project/scripts/qwen_numa_pin.py"
+if ! grep -q "install_numa_pin()" "$dir/project/scripts/sft_main.py"; then
+    sed -i 's/^    install_no_core_attn_recompute()$/    install_no_core_attn_recompute()\n    if __import__("os").environ.get("QWEN_NUMA_PIN") == "1":\n        from qwen_numa_pin import install as install_numa_pin\n        install_numa_pin()/' "$dir/project/scripts/sft_main.py"
+fi
+grep -q "install_numa_pin()" "$dir/project/scripts/sft_main.py" || { echo "NUMA_PIN install sed did not apply" >&2; exit 2; }
+if [[ "${NUMA_PIN:-0}" == 1 ]]; then
+    sed -i "s/^export PYTHONUNBUFFERED=1$/export PYTHONUNBUFFERED=1\nexport QWEN_NUMA_PIN=1/" "$dir/project/scripts/run_train_megatron.sh"
+    grep -q "export QWEN_NUMA_PIN=1" "$dir/project/scripts/run_train_megatron.sh" || { echo "NUMA_PIN env did not apply" >&2; exit 2; }
+fi
+# EPOCH_PREFETCH=1: a background thread pulls micro-batches ahead so an epoch boundary does not
 # stall the pipeline waiting for the first audio decode of the next epoch (qwen_epoch_prefetch.py).
 cp "$src"/qwen_epoch_prefetch.py "$dir/project/scripts/qwen_epoch_prefetch.py"
 if ! grep -q "install_epoch_prefetch()" "$dir/project/scripts/sft_main.py"; then
