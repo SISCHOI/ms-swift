@@ -371,7 +371,28 @@ if [[ "${P2P_UNIT:-0}" == 1 ]]; then
     grep -q "export QWEN_P2P_UNIT=1" "$dir/project/scripts/run_train_megatron.sh" || { echo "P2P_UNIT env did not apply" >&2; exit 2; }
 fi
 
-    # ROPE_FUSED=1: compile the rope rotation into one fused pass (qwen_rope_fused.py). Measured on one
+    # AUDIO_COMPILE=1: torch.compile the audio tower's forward (qwen_audio_compile.py). The tower costs
+# about 4.7 s of a 73 s step on the first stage (measured with AUDIO_TIMER=1).
+cp "$src"/qwen_audio_compile.py "$dir/project/scripts/qwen_audio_compile.py"
+if ! grep -q "install_audio_compile()" "$dir/project/scripts/sft_main.py"; then
+    sed -i 's/^    install_no_core_attn_recompute()$/    install_no_core_attn_recompute()\n    if __import__("os").environ.get("QWEN_AUDIO_COMPILE") == "1":\n        from qwen_audio_compile import install as install_audio_compile\n        install_audio_compile()/' "$dir/project/scripts/sft_main.py"
+fi
+grep -q "install_audio_compile()" "$dir/project/scripts/sft_main.py" || { echo "AUDIO_COMPILE install sed did not apply" >&2; exit 2; }
+if [[ "${AUDIO_COMPILE:-0}" == 1 ]]; then
+    sed -i "s/^export PYTHONUNBUFFERED=1$/export PYTHONUNBUFFERED=1\nexport QWEN_AUDIO_COMPILE=1/" "$dir/project/scripts/run_train_megatron.sh"
+    grep -q "export QWEN_AUDIO_COMPILE=1" "$dir/project/scripts/run_train_megatron.sh" || { echo "AUDIO_COMPILE env did not apply" >&2; exit 2; }
+fi
+# AUDIO_TIMER=1: report the audio tower's device time per step (qwen_audio_timer.py).
+cp "$src"/qwen_audio_timer.py "$dir/project/scripts/qwen_audio_timer.py"
+if ! grep -q "install_audio_timer()" "$dir/project/scripts/sft_main.py"; then
+    sed -i 's/^    install_no_core_attn_recompute()$/    install_no_core_attn_recompute()\n    if __import__("os").environ.get("QWEN_AUDIO_TIMER") == "1":\n        from qwen_audio_timer import install as install_audio_timer\n        install_audio_timer()/' "$dir/project/scripts/sft_main.py"
+fi
+grep -q "install_audio_timer()" "$dir/project/scripts/sft_main.py" || { echo "AUDIO_TIMER install sed did not apply" >&2; exit 2; }
+if [[ "${AUDIO_TIMER:-0}" == 1 ]]; then
+    sed -i "s/^export PYTHONUNBUFFERED=1$/export PYTHONUNBUFFERED=1\nexport QWEN_AUDIO_TIMER=1/" "$dir/project/scripts/run_train_megatron.sh"
+    grep -q "export QWEN_AUDIO_TIMER=1" "$dir/project/scripts/run_train_megatron.sh" || { echo "AUDIO_TIMER env did not apply" >&2; exit 2; }
+fi
+# ROPE_FUSED=1: compile the rope rotation into one fused pass (qwen_rope_fused.py). Measured on one
 # GPU with this model's shapes: eager 2.956 ms, composed torch 2.897 ms, torch.compile 1.926 ms.
 cp "$src"/qwen_rope_fused.py "$dir/project/scripts/qwen_rope_fused.py"
 if ! grep -q "install_rope_fused()" "$dir/project/scripts/sft_main.py"; then
