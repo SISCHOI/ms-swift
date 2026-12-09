@@ -27,8 +27,12 @@ N_CHUNKS = 8          # chunks per micro-batch (fixture has roughly tens of audi
 MEL, LEN = CONFIG.num_mel_bins, 200
 
 
-def build():
-    model = Qwen3OmniMoeAudioEncoder._from_config(CONFIG).to(dev).to(torch.bfloat16)
+def build(attn_impl=None):
+    config = Qwen3OmniMoeAudioEncoderConfig()
+    if attn_impl:
+        config._attn_implementation = attn_impl
+        config._attn_implementation_internal = attn_impl
+    model = Qwen3OmniMoeAudioEncoder._from_config(config).to(dev).to(torch.bfloat16)
     model.train()
     return model
 
@@ -136,6 +140,39 @@ def main():
     compiled = timed_layers(True)
     print(f"layers fwd+bwd: eager {eager * 1e3:.2f} ms, compiled {compiled * 1e3:.2f} ms, "
           f"speedup {eager / compiled:.2f}x")
+
+    # Attention implementation: the encoder declares _supports_sdpa; the eager path splits Q/K/V with
+    # a data-dependent list, which also blocks compilation. Compare the whole tower under SDPA.
+    for impl in ("sdpa",):
+        try:
+            model_sdpa = build(impl)
+            print(f"attn_impl={impl} built, effective={getattr(model_sdpa.config, '_attn_implementation', '?')}")
+            out, tf, tl, th = forward_parts(model_sdpa, x)
+            loss = out.float().pow(2).sum()
+            t0 = time.perf_counter()
+            loss.backward()
+            torch.musa.synchronize()
+            t_bwd = time.perf_counter() - t0
+            model_sdpa.zero_grad(set_to_none=True)
+            tot_sdpa = {"front": 0.0, "layers": 0.0, "head": 0.0, "bwd": 0.0}
+            for _ in range(3):
+                out, tf, tl, th = forward_parts(model_sdpa, x)
+                loss = out.float().pow(2).sum()
+                t0 = time.perf_counter()
+                loss.backward()
+                torch.musa.synchronize()
+                tot_sdpa["bwd"] += time.perf_counter() - t0
+                tot_sdpa["front"] += tf
+                tot_sdpa["layers"] += tl
+                tot_sdpa["head"] += th
+                model_sdpa.zero_grad(set_to_none=True)
+            total_sdpa = sum(tot_sdpa.values()) / 3
+            print(f"attn_impl={impl} total fwd+bwd {total_sdpa * 1e3:.2f} ms "
+                  f"vs eager {total * 1e3:.2f} ms -> {total / total_sdpa:.2f}x")
+            del model_sdpa
+            torch.musa.empty_cache()
+        except Exception as exc:  # noqa: BLE001
+            print(f"attn_impl={impl} failed: {type(exc).__name__}: {str(exc)[:200]}")
 
 
 if __name__ == "__main__":
