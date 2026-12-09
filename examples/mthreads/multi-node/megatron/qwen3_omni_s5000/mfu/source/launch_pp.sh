@@ -371,7 +371,18 @@ if [[ "${P2P_UNIT:-0}" == 1 ]]; then
     grep -q "export QWEN_P2P_UNIT=1" "$dir/project/scripts/run_train_megatron.sh" || { echo "P2P_UNIT env did not apply" >&2; exit 2; }
 fi
 
-    # DATA_WAIT=1: time every next() on the training iterator and print the per-step wait
+    # EPOCH_PREFETCH=1: a background thread pulls micro-batches ahead so an epoch boundary does not
+# stall the pipeline waiting for the first audio decode of the next epoch (qwen_epoch_prefetch.py).
+cp "$src"/qwen_epoch_prefetch.py "$dir/project/scripts/qwen_epoch_prefetch.py"
+if ! grep -q "install_epoch_prefetch()" "$dir/project/scripts/sft_main.py"; then
+    sed -i 's/^    install_no_core_attn_recompute()$/    install_no_core_attn_recompute()\n    if __import__("os").environ.get("QWEN_EPOCH_PREFETCH") == "1":\n        from qwen_epoch_prefetch import install as install_epoch_prefetch\n        install_epoch_prefetch()/' "$dir/project/scripts/sft_main.py"
+fi
+grep -q "install_epoch_prefetch()" "$dir/project/scripts/sft_main.py" || { echo "EPOCH_PREFETCH install sed did not apply" >&2; exit 2; }
+if [[ "${EPOCH_PREFETCH:-0}" == 1 ]]; then
+    sed -i "s/^export PYTHONUNBUFFERED=1$/export PYTHONUNBUFFERED=1\nexport QWEN_EPOCH_PREFETCH=1\nexport QWEN_EPOCH_PREFETCH_DEPTH=${EPOCH_PREFETCH_DEPTH:-8}/" "$dir/project/scripts/run_train_megatron.sh"
+    grep -q "export QWEN_EPOCH_PREFETCH=1" "$dir/project/scripts/run_train_megatron.sh" || { echo "EPOCH_PREFETCH env did not apply" >&2; exit 2; }
+fi
+# DATA_WAIT=1: time every next() on the training iterator and print the per-step wait
 # (qwen_data_wait.py). Measures whether the ~2.7 epoch crossings per step starve the pipeline.
 cp "$src"/qwen_data_wait.py "$dir/project/scripts/qwen_data_wait.py"
 if ! grep -q "install_data_wait()" "$dir/project/scripts/sft_main.py"; then
