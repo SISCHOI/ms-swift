@@ -140,6 +140,28 @@ failed (exitcode: -6) local_rank: 0 ...
 
 **推论归属**：问题落在 `musa` 驱动包内部（host pinned 分配的映射方式；内核模块与用户态库都在这个包里），需要驱动团队定位具体是哪一处，我们这边无法用配置绕过。
 
+
+### 4.1c 在第三台 3.3.8 机器上复现，并把缺陷定位到 `muMemAllocHost`
+
+前两台 3.3.8 机器（`.20`、`.6`）都是本项目长期使用的机器，有人会问"是不是这两台机器的配置特例"。为此在 `10.121.32.4`（worker32004，**同日确认驱动 3.3.8-server**，此前从未参与本项目）用宿主侧探针复测，绕过容器直接调驱动 API（`probe_hostalloc_ctypes.py`）：
+
+| 测量（256 MiB，同一探针、宿主直接调用） | **worker32004 / 3.3.8** | **worker33021 / 3.3.10** |
+| --- | ---: | ---: |
+| `muMemAllocHost` 分配的缓冲：CPU 读 | **195 MiB/s** | **2037 MiB/s** |
+| 同上：CPU 写 | 27289 MiB/s | 27267 MiB/s |
+| `muMemHostRegister`（把普通内存注册为锁页）后：CPU 读 | **2024 MiB/s** | 2020 MiB/s |
+| 普通 malloc 内存：CPU 读 | 2027 MiB/s | 2056 MiB/s |
+
+三个结论：
+
+1. **问题在第三台 3.3.8 机器上同样出现**（195 对 2037 MiB/s，差 10 倍）。三台互不相同的 3.3.8 机器都这样，四台 3.3.10 都不是 → **是驱动，不是机器**。
+2. **缺陷定位到 `muMemAllocHost` 这一个函数**：同一个驱动上，`muMemHostRegister`（注册已存在的普通内存）读 **2024 MiB/s**，与 3.3.10 一致。也就是说 3.3.8 的**注册路径是好的，只有分配路径**返回了写合并映射。
+3. 这给出了一条**用户态绕过**：在 3.3.8 上，用"普通 malloc + `muMemHostRegister`"得到的缓冲，CPU 读速度正常（2 GB/s）。如果哪里必须用锁页缓冲，可以走这条路，不必用 `muMemAllocHost`。
+
+**给驱动的描述可以更具体了**：3.3.8 的 `muMemAllocHost` 返回的映射是写合并/uncached（CPU 读 195 MiB/s、写 27 GB/s、`mlock` 报告成功但 `VmLck` 不涨），而同一版本的 `muMemHostRegister` 返回正常可缓存映射。期望：让 `muMemAllocHost` 也返回可缓存映射（3.3.10 已如此）。
+
+**尚未验证**【开放】：torch_musa 的 `pin_memory` 是否就调 `muMemAllocHost`（从行为推断是，但没有读源码确认）；MCCL 的跨节点缓冲区用的是哪条路径（如果是 `muMemHostRegister`，那 3.3.8 上 MCCL 慢就不该归因到伪锁页——但实测 MCCL 确实慢 16 倍，说明它很可能也走 `muMemAllocHost` 或等价路径）。
+
 ### 4.2 MCCL 为什么被拖垮
 
 MCCL 的跨节点 Socket 传输要靠"锁页主机内存"做中转：GPU →（D2H）→ 锁页缓冲 → 网络 → 对端锁页缓冲 →（H2D）→ GPU。伪锁页让其中**两次 CPU 侧访问**退化 50 倍，32 MiB 消息因此从 26 ms 级掉到 404 ms 级。
