@@ -24,7 +24,7 @@ for stream in (sys.stdout, sys.stderr):
 # 32.4 / 33.91 were added on 2026-12-10: a second 3.3.8 pair, to tell a driver defect apart from
 # something specific to the original two 3.3.8 hosts.
 HOSTS = ("10.121.32.16", "10.121.32.17", "10.121.32.20", "10.121.33.6",
-         "10.121.33.21", "10.121.33.23", "10.121.32.4", "10.121.33.91")
+         "10.121.33.21", "10.121.33.23", "10.121.32.4", "10.121.33.91", "10.121.33.81")
 USER = os.environ.get("FLEET_SSH_USER", "mccxadmin")
 
 PROBE = r"""
