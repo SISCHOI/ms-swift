@@ -426,6 +426,17 @@ if [[ "${NUMA_PIN:-0}" == 1 ]]; then
     sed -i "s/^export PYTHONUNBUFFERED=1$/export PYTHONUNBUFFERED=1\nexport QWEN_NUMA_PIN=1/" "$dir/project/scripts/run_train_megatron.sh"
     grep -q "export QWEN_NUMA_PIN=1" "$dir/project/scripts/run_train_megatron.sh" || { echo "NUMA_PIN env did not apply" >&2; exit 2; }
 fi
+# AUDIO_CKPT_OFF=N: disable audio-tower gradient checkpointing for the last N encoder layers, trading a
+# little memory for less recompute (qwen_audio_ckpt_off.py).
+cp "$src"/qwen_audio_ckpt_off.py "$dir/project/scripts/qwen_audio_ckpt_off.py"
+if ! grep -q "install_audio_ckpt_off()" "$dir/project/scripts/sft_main.py"; then
+    sed -i 's/^    install_no_core_attn_recompute()$/    install_no_core_attn_recompute()\n    if int(__import__("os").environ.get("QWEN_AUDIO_CKPT_OFF_LAYERS", "0") or 0) > 0:\n        from qwen_audio_ckpt_off import install as install_audio_ckpt_off\n        install_audio_ckpt_off()/' "$dir/project/scripts/sft_main.py"
+fi
+grep -q "install_audio_ckpt_off()" "$dir/project/scripts/sft_main.py" || { echo "AUDIO_CKPT_OFF install sed did not apply" >&2; exit 2; }
+if [[ "${AUDIO_CKPT_OFF:-0}" != 0 ]]; then
+    sed -i "s/^export PYTHONUNBUFFERED=1$/export PYTHONUNBUFFERED=1\nexport QWEN_AUDIO_CKPT_OFF_LAYERS=${AUDIO_CKPT_OFF}/" "$dir/project/scripts/run_train_megatron.sh"
+    grep -q "export QWEN_AUDIO_CKPT_OFF_LAYERS=" "$dir/project/scripts/run_train_megatron.sh" || { echo "AUDIO_CKPT_OFF env did not apply" >&2; exit 2; }
+fi
 # FREEZE_VISION=1: with the dummy vision forward gone, nothing uses the vision tower, so freeze its
 # parameters before the DDP wrapper so they leave gradient reduction and the optimizer too
 # (qwen_freeze_vision.py).
