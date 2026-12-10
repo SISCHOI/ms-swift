@@ -108,6 +108,26 @@
 
 因此更准确的说法是：**3.3.8 的 host pinned 分配把缓冲映射为 uncached/写合并，CPU 读退化 50 倍；3.3.10 修好了这条映射。**
 
+
+### 4.1b 是"驱动"还是"机器配置"？逐项比对后排除配置
+
+问题：两台 3.3.8 与四台 3.3.10 之间，除了驱动版本，是否还有别的机器级差异能解释这个现象？把能影响主机内存映射/锁页的配置项逐条比对（`probe_hostcfg_diff.sh`，3.3.8 的 33.6 对 3.3.10 的 33.21）：
+
+| 配置项 | 3.3.8（33.6） | 3.3.10（33.21） | 是否相同 |
+| --- | --- | --- | --- |
+| 内核启动参数 | `... ro amd_iommu=off crashkernel=20G` | 完全相同 | ✅ |
+| `/etc/modprobe.d/*` | `mtgpu.conf: options mtgpu dgpu_enable_rpm=0`；`drivertoolkit.conf` 屏蔽 `mt_peermem` | 完全相同 | ✅ |
+| 驱动配置文件 `/etc/mtparams`、`/etc/musa.ini` | `envType: 0`；musa.ini 空 | 完全相同 | ✅ |
+| 巨页 | `HugePages_Total 0`，`Hugepagesize 2048 kB` | 相同 | ✅ |
+| `Max locked memory` | unlimited | unlimited | ✅ |
+| `vm.overcommit_memory` / `vm.nr_hugepages` | 1 / 0 | 1 / 0 | ✅ |
+| 与内存映射相关的模块参数 | `enable_cache_snooping=2`、`force_cpu_copy=N`、`dma_desc_sysmem_enable=0`、`mtgpu_page_size=0`、`GeneralNon4KHeapPageSize=0x4000` | 全部相同 | ✅ |
+| 模块参数差异 | `mtgpu_fw_reboot_retry_times=2`、`mtgpu_sched_job_hang_limit_ms=-1`、`vram_lower_limit=268435456`；无 `mmu_dump`/`pcie_fabric_enable`/`app_lifecycle_blacklist` | `=0`、`=0`、`=0`；有后三个参数 | ❌ 但都是**驱动包自身的默认值**，modprobe 里没有人工设置 |
+
+**结论：所有可查的机器级配置完全一致，唯一实质差异是驱动包版本（3.3.8-server 对 3.3.10-server）及其自带的参数默认值。** 因此这不是"机器配错了"，也不是管理员可调的开关问题——没有找到能改变这个行为的用户可配置项（`enable_cache_snooping`、`force_cpu_copy`、`mtgpu_page_size` 这些在两台上取值相同）。
+
+**推论归属**：问题落在 `musa` 驱动包内部（host pinned 分配的映射方式；内核模块与用户态库都在这个包里），需要驱动团队定位具体是哪一处，我们这边无法用配置绕过。
+
 ### 4.2 MCCL 为什么被拖垮
 
 MCCL 的跨节点 Socket 传输要靠"锁页主机内存"做中转：GPU →（D2H）→ 锁页缓冲 → 网络 → 对端锁页缓冲 →（H2D）→ GPU。伪锁页让其中**两次 CPU 侧访问**退化 50 倍，32 MiB 消息因此从 26 ms 级掉到 404 ms 级。
