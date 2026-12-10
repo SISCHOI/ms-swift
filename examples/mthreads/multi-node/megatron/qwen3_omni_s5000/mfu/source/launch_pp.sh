@@ -426,6 +426,29 @@ if [[ "${NUMA_PIN:-0}" == 1 ]]; then
     sed -i "s/^export PYTHONUNBUFFERED=1$/export PYTHONUNBUFFERED=1\nexport QWEN_NUMA_PIN=1/" "$dir/project/scripts/run_train_megatron.sh"
     grep -q "export QWEN_NUMA_PIN=1" "$dir/project/scripts/run_train_megatron.sh" || { echo "NUMA_PIN env did not apply" >&2; exit 2; }
 fi
+# SKIP_DUMMY_VISION=1: a batch without images makes the stock bridge run the whole vision tower on a
+# dummy 16x16 grid just to add mean()*0 (qwen_skip_dummy_vision.py). Measured at 36-44% of the first
+# stage's training-thread CPU samples on an audio+text fixture.
+cp "$src"/qwen_skip_dummy_vision.py "$dir/project/scripts/qwen_skip_dummy_vision.py"
+if ! grep -q "install_skip_dummy_vision()" "$dir/project/scripts/sft_main.py"; then
+    sed -i 's/^    install_no_core_attn_recompute()$/    install_no_core_attn_recompute()\n    if __import__("os").environ.get("QWEN_SKIP_DUMMY_VISION") == "1":\n        from qwen_skip_dummy_vision import install as install_skip_dummy_vision\n        install_skip_dummy_vision()/' "$dir/project/scripts/sft_main.py"
+fi
+grep -q "install_skip_dummy_vision()" "$dir/project/scripts/sft_main.py" || { echo "SKIP_DUMMY_VISION install sed did not apply" >&2; exit 2; }
+if [[ "${SKIP_DUMMY_VISION:-0}" == 1 ]]; then
+    sed -i "s/^export PYTHONUNBUFFERED=1$/export PYTHONUNBUFFERED=1\nexport QWEN_SKIP_DUMMY_VISION=1/" "$dir/project/scripts/run_train_megatron.sh"
+    grep -q "export QWEN_SKIP_DUMMY_VISION=1" "$dir/project/scripts/run_train_megatron.sh" || { echo "SKIP_DUMMY_VISION env did not apply" >&2; exit 2; }
+fi
+# CPU_SAMPLE=1: sample the training thread's Python stack every 20 ms and print the hottest chains, to
+# name where the 6 s per step of host stalls actually goes (qwen_cpu_sampler.py).
+cp "$src"/qwen_cpu_sampler.py "$dir/project/scripts/qwen_cpu_sampler.py"
+if ! grep -q "install_cpu_sampler()" "$dir/project/scripts/sft_main.py"; then
+    sed -i 's/^    install_no_core_attn_recompute()$/    install_no_core_attn_recompute()\n    if __import__("os").environ.get("QWEN_CPU_SAMPLE") == "1":\n        from qwen_cpu_sampler import install as install_cpu_sampler\n        install_cpu_sampler()/' "$dir/project/scripts/sft_main.py"
+fi
+grep -q "install_cpu_sampler()" "$dir/project/scripts/sft_main.py" || { echo "CPU_SAMPLE install sed did not apply" >&2; exit 2; }
+if [[ "${CPU_SAMPLE:-0}" == 1 ]]; then
+    sed -i "s/^export PYTHONUNBUFFERED=1$/export PYTHONUNBUFFERED=1\nexport QWEN_CPU_SAMPLE=1\nexport QWEN_CPU_SAMPLE_MS=${CPU_SAMPLE_MS:-20}/" "$dir/project/scripts/run_train_megatron.sh"
+    grep -q "export QWEN_CPU_SAMPLE=1" "$dir/project/scripts/run_train_megatron.sh" || { echo "CPU_SAMPLE env did not apply" >&2; exit 2; }
+fi
 # EPOCH_PREFETCH=1: a background thread pulls micro-batches ahead so an epoch boundary does not
 # stall the pipeline waiting for the first audio decode of the next epoch (qwen_epoch_prefetch.py).
 cp "$src"/qwen_epoch_prefetch.py "$dir/project/scripts/qwen_epoch_prefetch.py"
