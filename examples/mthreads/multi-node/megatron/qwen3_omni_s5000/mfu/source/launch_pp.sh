@@ -426,6 +426,18 @@ if [[ "${NUMA_PIN:-0}" == 1 ]]; then
     sed -i "s/^export PYTHONUNBUFFERED=1$/export PYTHONUNBUFFERED=1\nexport QWEN_NUMA_PIN=1/" "$dir/project/scripts/run_train_megatron.sh"
     grep -q "export QWEN_NUMA_PIN=1" "$dir/project/scripts/run_train_megatron.sh" || { echo "NUMA_PIN env did not apply" >&2; exit 2; }
 fi
+# FREEZE_VISION=1: with the dummy vision forward gone, nothing uses the vision tower, so freeze its
+# parameters before the DDP wrapper so they leave gradient reduction and the optimizer too
+# (qwen_freeze_vision.py).
+cp "$src"/qwen_freeze_vision.py "$dir/project/scripts/qwen_freeze_vision.py"
+if ! grep -q "install_freeze_vision()" "$dir/project/scripts/sft_main.py"; then
+    sed -i 's/^    install_no_core_attn_recompute()$/    install_no_core_attn_recompute()\n    if __import__("os").environ.get("QWEN_FREEZE_VISION") == "1":\n        from qwen_freeze_vision import install as install_freeze_vision\n        install_freeze_vision()/' "$dir/project/scripts/sft_main.py"
+fi
+grep -q "install_freeze_vision()" "$dir/project/scripts/sft_main.py" || { echo "FREEZE_VISION install sed did not apply" >&2; exit 2; }
+if [[ "${FREEZE_VISION:-0}" == 1 ]]; then
+    sed -i "s/^export PYTHONUNBUFFERED=1$/export PYTHONUNBUFFERED=1\nexport QWEN_FREEZE_VISION=1/" "$dir/project/scripts/run_train_megatron.sh"
+    grep -q "export QWEN_FREEZE_VISION=1" "$dir/project/scripts/run_train_megatron.sh" || { echo "FREEZE_VISION env did not apply" >&2; exit 2; }
+fi
 # SKIP_DUMMY_VISION=1: a batch without images makes the stock bridge run the whole vision tower on a
 # dummy 16x16 grid just to add mean()*0 (qwen_skip_dummy_vision.py). Measured at 36-44% of the first
 # stage's training-thread CPU samples on an audio+text fixture.
