@@ -73,6 +73,18 @@
 
 结论：**网卡和 RDMA 完全没问题**（单进程 1 ms 级），是 MCCL 在多进程共享 HCA 时的初始化缺陷，使快路径上不了训练【实测 + 归因推断】。
 
+**补充验证（2026-12-10 11:53，两台 3.3.10 训练机上用同一探针重跑，`NNODES=2`、8 rank/节点）**：
+
+```
+node0 rc=1
+  8 Using network IB
+  8 *** stack smashing detected ***: terminated
+  8 NET/IB : Using [0]mlx5_4:1/RoCE ; OOB bond0:10.121.32.16<0>
+failed (exitcode: -6) local_rank: 0 ...
+```
+
+**RoCE 的 8 rank/节点崩溃在新驱动上同样复现**，日志在 `collect/probe_mccl32_verify_3310_2node/node0.log`。所以这条与驱动版本无关，是 MCCL 2.11.4 自身的问题。
+
 ## 四、根因
 
 ### 4.1 主因：驱动 3.3.8 的伪锁页
@@ -139,6 +151,22 @@ MCCL 的跨节点 Socket 传输要靠"锁页主机内存"做中转：GPU →（D
 - 2 节点 × 1 rank：正常（RTT 2.3 ms，32 MiB 1.01 ms）。
 - 8 rank/节点：`stack smashing detected`；换 HCA（`mlx5_4` → `mlx5_bond_0`）→ `operation aborted`；关 GDR 无效；4 rank/节点也崩。
 - 这是 MCCL 2.11.4 的 bug，与驱动版本无关【实测 + 归因推断】。
+
+
+### 4.4 伪锁页与 RoCE 崩溃是两个独立缺陷，但有一个人会问到的关系
+
+| | 伪锁页 | RoCE 8 rank/节点崩溃 |
+| --- | --- | --- |
+| 表现 | 内存被映射成写合并：CPU 读 67 MiB/s（写正常 27 GB/s） | 初始化阶段进程崩溃（`stack smashing detected`，exitcode -6） |
+| 触发条件 | 驱动 3.3.8；任何 CPU 访问该缓冲 | 8 rank/节点；**两代驱动都复现**（12/02 在 3.3.8、12/10 在 3.3.10） |
+| 影响面 | 所有主机中转路径（MCCL Socket、gloo、PyTorch staging） | 只有 RoCE/RDMA 路径 |
+| 责任 | `musa` 驱动包 | MCCL 2.11.4 |
+
+**有没有关系**：功能上相互独立，证据是——
+1. RoCE 的快路径在 3.3.8 上**是好的**：1 rank/节点时 32 MiB 只要 **1.01 ms（33 GB/s）**。也就是说 MCCL 自己注册的 RDMA 缓冲没有被"伪锁页"影响（它用驱动侧的注册路径，不走 torch 的 `pin_memory`）。
+2. 反过来，伪锁页也不是 RoCE 崩溃的原因：崩溃发生在初始化阶段（连数据都没传），而且是 `stack smashing`——栈溢出，不是注册失败。
+
+**但两者会互相掩盖**：如果 MCCL 的 RoCE 初始化 bug 修好了，跨节点就会走 RDMA，而 RDMA 要求真锁页内存；届时需要确认 3.3.8 上 MCCL 注册的缓冲是否真被锁定。这一点【开放】，因为现在 RoCE 在训练规模下起不来，测不到那一步。
 
 ## 五、为什么"单跳更快"的 MCCL 在 3.3.10 上端到端反而略慢
 
