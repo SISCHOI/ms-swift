@@ -371,7 +371,19 @@ if [[ "${P2P_UNIT:-0}" == 1 ]]; then
     grep -q "export QWEN_P2P_UNIT=1" "$dir/project/scripts/run_train_megatron.sh" || { echo "P2P_UNIT env did not apply" >&2; exit 2; }
 fi
 
-    # AUDIO_COMPILE=1: torch.compile the audio tower's forward (qwen_audio_compile.py). The tower costs
+    # MATE_EXPERTS=1: expert linear layers use MATE grouped kernels for forward and both gradients while
+# keeping TE's per-expert parameters (qwen_mate_experts.py). Offline check: forward and input gradient
+# bit-identical to TE, weight gradients within bf16 reduction noise.
+cp "$src"/qwen_mate_experts.py "$dir/project/scripts/qwen_mate_experts.py"
+if ! grep -q "install_mate_experts()" "$dir/project/scripts/sft_main.py"; then
+    sed -i 's/^    install_no_core_attn_recompute()$/    install_no_core_attn_recompute()\n    if __import__("os").environ.get("QWEN_MATE_EXPERTS") == "1":\n        from qwen_mate_experts import install as install_mate_experts\n        install_mate_experts()/' "$dir/project/scripts/sft_main.py"
+fi
+grep -q "install_mate_experts()" "$dir/project/scripts/sft_main.py" || { echo "MATE_EXPERTS install sed did not apply" >&2; exit 2; }
+if [[ "${MATE_EXPERTS:-0}" == 1 ]]; then
+    sed -i "s/^export PYTHONUNBUFFERED=1$/export PYTHONUNBUFFERED=1\nexport QWEN_MATE_EXPERTS=1/" "$dir/project/scripts/run_train_megatron.sh"
+    grep -q "export QWEN_MATE_EXPERTS=1" "$dir/project/scripts/run_train_megatron.sh" || { echo "MATE_EXPERTS env did not apply" >&2; exit 2; }
+fi
+# AUDIO_COMPILE=1: torch.compile the audio tower's forward (qwen_audio_compile.py). The tower costs
 # about 4.7 s of a 73 s step on the first stage (measured with AUDIO_TIMER=1).
 cp "$src"/qwen_audio_compile.py "$dir/project/scripts/qwen_audio_compile.py"
 if ! grep -q "install_audio_compile()" "$dir/project/scripts/sft_main.py"; then
@@ -422,7 +434,9 @@ if ! grep -q "install_epoch_prefetch()" "$dir/project/scripts/sft_main.py"; then
 fi
 grep -q "install_epoch_prefetch()" "$dir/project/scripts/sft_main.py" || { echo "EPOCH_PREFETCH install sed did not apply" >&2; exit 2; }
 if [[ "${EPOCH_PREFETCH:-0}" == 1 ]]; then
-    sed -i "s/^export PYTHONUNBUFFERED=1$/export PYTHONUNBUFFERED=1\nexport QWEN_EPOCH_PREFETCH=1\nexport QWEN_EPOCH_PREFETCH_DEPTH=${EPOCH_PREFETCH_DEPTH:-8}/" "$dir/project/scripts/run_train_megatron.sh"
+    # PREFETCH_DEVICE=1 also moves each prefetched batch onto the device inside the prefetch thread, so
+    # the host-to-device copy never sits on the training thread's critical path.
+    sed -i "s/^export PYTHONUNBUFFERED=1$/export PYTHONUNBUFFERED=1\nexport QWEN_EPOCH_PREFETCH=1\nexport QWEN_EPOCH_PREFETCH_DEVICE=${PREFETCH_DEVICE:-0}\nexport QWEN_EPOCH_PREFETCH_DEPTH=${EPOCH_PREFETCH_DEPTH:-8}/" "$dir/project/scripts/run_train_megatron.sh"
     grep -q "export QWEN_EPOCH_PREFETCH=1" "$dir/project/scripts/run_train_megatron.sh" || { echo "EPOCH_PREFETCH env did not apply" >&2; exit 2; }
 fi
 # DATA_WAIT=1: time every next() on the training iterator and print the per-step wait

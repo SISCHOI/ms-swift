@@ -36,7 +36,35 @@ def _depth():
         return 8
 
 
+def _device():
+    """Device to pre-stage batches on, or None to keep the prefetch host-side."""
+    if os.environ.get("QWEN_EPOCH_PREFETCH_DEVICE", "0") != "1":
+        return None
+    import torch
+
+    try:
+        return torch.device(f"musa:{torch.musa.current_device()}")
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _to_device(item, device):
+    """Move a batch (dict/list/tensor) to the device. Done in the prefetch thread, so the host-to-device
+    copy happens off the training thread's critical path; the trainer's own move then becomes a no-op."""
+    import torch
+
+    if torch.is_tensor(item):
+        return item.to(device, non_blocking=True)
+    if isinstance(item, dict):
+        return {key: _to_device(value, device) for key, value in item.items()}
+    if isinstance(item, (list, tuple)):
+        moved = [_to_device(value, device) for value in item]
+        return type(item)(moved) if not hasattr(item, "_fields") else type(item)(*moved)
+    return item
+
+
 def _prefetch(generator, depth):
+    device = _device()
     q = queue.Queue(maxsize=depth)
     stop = threading.Event()
     state = {"error": None}
@@ -48,7 +76,7 @@ def _prefetch(generator, depth):
                     break
                 while not stop.is_set():
                     try:
-                        q.put(("data", item), timeout=0.5)
+                        q.put(("data", item if device is None else _to_device(item, device)), timeout=0.5)
                         break
                     except queue.Full:
                         continue
