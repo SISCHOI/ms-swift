@@ -23,7 +23,7 @@
 
 loss 逐位可比（首步 0.43716964，与所有对照运行一致）。
 
-## 2. 已落地并生效的四项【实测】
+## 2. 已落地并生效的五项【实测】
 
 每项都有同窗口配对或紧邻窗口对照，且首步 loss 与对照一致（说明没有改变计算）。
 
@@ -33,8 +33,11 @@ loss 逐位可比（首步 0.43716964，与所有对照运行一致）。
 | **跨轮预取**（`qwen_epoch_prefetch.py`，`EPOCH_PREFETCH=1`） | **−2.75 s** | swift `cyclic_iter` 每轮重建 DataLoader 迭代器、丢弃已预取批次，下一轮首批要等一次音频解码。后台线程 + 有界队列把边界藏起来 | 73.13 对 75.55/76.20，2/2 对；数据等待从 2.4 s 降到 0.9 s |
 | **只对监督位置算词表投影**（`qwen_token_loss.py`，`TOKEN_LOSS=1`） | **−1.86 s** | 8192 位置只有约 907 个带标签，原路径对全部位置做 `[2048→152064]` 投影。GPU 上 `nonzero` 选出监督行、只投影这些行、`index_put` 散回 | 81.50 对 83.10/83.61；单卡 69.9→9.9 ms、13.2→2.6 GiB |
 | **编译版 rope**（`qwen_rope_fused.py`，`ROPE_FUSED=1`） | **−0.5 s** | megatron 每次调用重算 cos/sin 且旋转是多次独立张量操作；torch.compile 融合后单卡 2.956→1.926 ms（1.54×） | 72.65 对 73.13（同配置紧邻窗口） |
+| **跳过无图像批次的假视觉塔前向**（`qwen_skip_dummy_vision.py`，`SKIP_DUMMY_VISION=1`） | **−0.94 s** | 交付的 bridge 在没有图像时造 16×16 假输入跑整个视觉塔，只为给 embedding 加 `mean()*0`。栈采样显示它占首段主线程 36–44% 样本 | 正式十步 73.394→**72.456 s**；A/B 4 步 72.12 对 72.92；首步 loss 一致 |
 
-叠加顺序即上表顺序，四项互不冲突（6 步长跑验证：loss 单调下降、退出码 0）。
+叠加顺序即上表顺序，五项互不冲突（6 步长跑验证：loss 单调下降、退出码 0；加第五项后正式十步 exit 0、首步 loss 0.43716964 与对照一致）。
+
+第五项不是报告里的条目，而是**用主线程栈采样（20 ms 一次）在本机配置上找出来的**：采样显示首段 36–44% 的样本落在 `get_vision_interpolation_indices_and_weights`，顺着调用链回到无图像分支的假视觉塔前向。
 
 ## 3. 已实测排除的方向（7 项，全部有数据）
 
@@ -86,7 +89,7 @@ loss 逐位可比（首步 0.43716964，与所有对照运行一致）。
 IN_CONTAINER=0 VARIANT=best NNODE=2 PORT=30023 TRIAL=best10 \
 MASTER_ADDR=<node0-ip> MB_PER_RANK=64 RECOMP=none EP=4 LAYOUT=uneven3 ROUTER_DTYPE=bf16 \
 NO_COREATTN_RECOMP=1 VIT_CKPT=1 TCP_ASYNC=1 SECCOMP=unconfined SKIP_RANK1=1 GLOO_P2P=1 \
-FAULTHANDLER=1 TOKEN_LOSS=1 GC_FREEZE=1 EPOCH_PREFETCH=1 ROPE_FUSED=1 STEPS=10 \
+FAULTHANDLER=1 TOKEN_LOSS=1 GC_FREEZE=1 EPOCH_PREFETCH=1 ROPE_FUSED=1 SKIP_DUMMY_VISION=1 STEPS=10 \
 QWEN_IMAGE=dockerhub.kubekey.local/his-test/training-suite:v2.2.0 \
 NODE_RANK=<0|1> bash launch_pp.sh
 ```
