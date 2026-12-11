@@ -2,9 +2,44 @@
 
 ## 一句话结论
 
-**同样"每节点 8 进程 + torchrun + 一个 16-rank 跨机大组"的形态，在 NCCL 上完全正常，20 秒跑完、无崩溃、
-跨机 32 MiB 往返 2.1 ms。** 这就是 MUSA 侧 `stack smashing` 的那个形态。
-⇒ "多进程建大组"不是通信库的共性限制；**MUSA 侧的崩溃指向 torch_musa / MCCL 对 torchrun 这条启动方式的支持**。
+**同样"每节点 8 进程 + torchrun + 一个 16-rank 跨机大组"的形态，在 NCCL 上初始化正常、无崩溃**（16 rank 全部 IB、`Connected all trees`，20 秒跑完）。
+⇒ MUSA 侧的 `stack smashing` 指向 **torch_musa / MCCL 对 torchrun 这条启动方式的支持**，不是通信库的共性限制。
+
+**但"NCCL 上 16-rank 组和 2-rank 一样快"这句话要撤回**——见下面 §"torch 的 P2P 不在大组上做"。
+
+## ⚠ 重要修正（2026-12-11 晚补测）：torch 口径的"16-rank P2P"根本没在 16-rank 组上做
+
+补测时 torch 打出了这条警告：
+
+> `An unbatched P2P op (send/recv) was called on this ProcessGroup with size 16. In lazy initialization mode, this will result in a new 2-rank NCCL comm`
+
+也就是说 **`torch.distributed.isend/irecv` 在 16-rank 组上调用时，torch 会悄悄新建一个 2-rank NCCL 通信域来做这次 P2P**。
+所以昨晚 "16 rank 2.08 ms vs 2 rank 2.18 ms" 两边**底层都是 2-rank comm**，"一样快"是理所当然，**不能**用来证明"NCCL 大组不慢"。
+
+| 口径 | 工具 | 大组 P2P 是否真在大组上做 | 能否回答"16-rank 慢不慢" |
+| --- | --- | --- | --- |
+| MUSA 12/10 | mpirun + **mccl-test** `sendrecv_perf` | ✅ 是 | ✅ 能（结论：慢 39%） |
+| CUDA 昨晚 | **torchrun + torch.distributed** isend/irecv | ❌ 否，偷换成 2-rank comm | ❌ 不能 |
+| CUDA nccl-test `sendrecv_perf` | mpirun + nccl-tests | ✅ 是 | ✅ 能，**但二进制在这两台上挂了，未跑通** |
+
+**所以"16-rank 常规链路慢"在 CUDA 上还没有被同口径验证。** 昨晚那句"bonus 要修正（NCCL 大组不慢）"**作废**，bonus 结论保持原样：MUSA 上 16-rank 组慢 39% 是 mccl-test 口径的实测，仍待 nccl-test 口径的 CUDA 对照。
+
+## ⚠ 第二个发现：`family 0/1` 错误在 NCCL 上也会导致失败
+
+补测时把 P2P 放在 allreduce **之前**（即触发 torch 惰性新建 2-rank comm），16 个 rank 全部：
+
+```
+NCCL WARN ncclSocketInit: connecting to address with family 1 is neither AF_INET(2) nor AF_INET6(10)
+→ ncclInternalError: Internal check failed
+```
+
+node0 报 `family 1`、node1 报 `family 0`。**这和 MUSA 上 torchrun P1 形态的报错一字不差**（`family 0 is neither AF_INET nor AF_INET6` → internal error）。
+
+昨晚 P8 之所以成功，是因为那次先做了 `allreduce`、把 16-rank 组初始化完了，后面的 P2P 走已建好的 comm，没触发惰性建组。
+
+**推论【待验证】**：MUSA 上 torchrun P1 的 `family 0` 错误，根因可能同样是"跨机 P2P 的惰性建组 bootstrap 拿到空地址"，而不是 MCCL 独有。验证方法：在 MUSA 上把 allreduce 放在 P2P 之前再跑 torchrun P1，看是否就不报了。**这一步还没做。**
+
+注意这两个发现的区别：第一个是**测量口径问题**（昨晚的对比无效），第二个是**真实缺陷**（NCCL 和 MCCL 都有）。
 
 ## 对照总表
 
@@ -38,11 +73,13 @@ NCCL 侧路径证据：`Using network IB`，`NET/IB : Using [0]mlx5_0:1/IB … [
 
 ## 对报告的更新
 
-- **问题一（RoCE 多 rank 崩溃）现在有了平台对照**：同一形态 NCCL 正常。可以给 MUSA 团队的描述更准确：
-  "torchrun + torch.distributed + 每节点 8 进程 + 跨机 MCCL IB 组 → stack smashing；同形态 NCCL 正常；
+- **问题一（RoCE 多 rank 崩溃）现在有了平台对照**：同形态 NCCL **初始化**正常、不崩。可以给 MUSA 团队的描述更准确：
+  "torchrun + torch.distributed + 每节点 8 进程 + 跨机 MCCL IB 组 → stack smashing；同形态 NCCL 初始化正常；
   同机器同形态改用 mpirun + mccl-test 正常"。
-- **"每对 2-rank 组更快"的 bonus 也需要修正**：NCCL 上 16-rank 组和 2-rank 组同速（都是 2.1 ms），
-  所以 MUSA 上 2-rank 组快 62% **不是普适规律**，是 MCCL 特有的行为。去 CUDA 上对比的价值就是把这点钉死。
+- **"每对 2-rank 组更快"的 bonus 仍待 CUDA 同口径对照**：昨晚以为 NCCL 上大组不慢，**那个对比无效**（torch 偷换了 2-rank comm）。
+  要回答这个问题必须用 nccl-test 口径，而 nccl-tests 二进制在这两台 H200 上单进程都挂（0 行输出），未跑通。
+- **新增一条可跨平台对照的线索**：`family 0/1` bootstrap 错误在 NCCL 上也能复现（触发条件：P2P 先于 allreduce），
+  和 MUSA 上 torchrun P1 的报错一致。
 
 ## 环境坑（下次直接用）
 
