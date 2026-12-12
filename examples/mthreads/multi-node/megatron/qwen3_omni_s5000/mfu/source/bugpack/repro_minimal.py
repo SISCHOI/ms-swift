@@ -1,25 +1,31 @@
 #!/usr/bin/env python3
-"""Minimal reproducer: torch_musa ProcessGroupMCCL deadlocks on lazy comm init when no device was set.
+"""Minimal reproducer: ProcessGroupNCCL / ProcessGroupMCCL deadlock when no device is bound and a
+barrier() precedes the first P2P op across machines.
 
-Trigger (all three required):
-  1. two ranks on TWO machines, backend="mccl" over RoCE (loopback / single machine does NOT trigger)
-  2. no torch.musa.set_device() before init_process_group  (torch logs "Guessing device ID ...")
-  3. the first collective is a P2P send/recv, not an allreduce  (P2P forces lazy 2-rank comm creation)
+Root cause (PyTorch upstream; ProcessGroupMCCL is the same code ported):
+  barrier()            picks the device with guessDeviceId()  -> globalRank() % localDeviceCount_
+  pointToPoint() / collective() pick the device with tensor.device() -> current device (unset == 0)
+On rank 1 of a 2-machine job those disagree (1 vs 0), so the barrier communicator and the P2P
+communicator live on two different cards and the next collective never matches.
 
-Result on MUSA (MCCL 2.11.4, torch 2.9.0.post1, driver 3.3.10): rank 0 blocks in the following allreduce
-for 120 s and dies with "unhandled system error"; rank 1 dies with
-  "[1] is setting up MCCL communicator and retrieving McclUniqueId from [0] via c10d key-value store
-   by key '1', but store->get('1') got error: wait timeout after 120000ms".
-P2P round trip before the hang is ~175 ms (lazy init in progress) versus ~63 ms when it works.
+Trigger (all required):
+  1. two ranks on TWO machines (single machine / loopback does not trigger)
+  2. no set_device() before init_process_group and no device_id passed
+  3. dist.barrier() is called before the first P2P send/recv
+  4. a P2P op (isend/irecv) is issued, then a collective on the default group
 
-NOT a PyTorch bug: the same file on CUDA/NCCL (H200 x2, NCCL 2.28.9, torch 2.9.1/2.8.0) passes with
-OR without set_device (3/3 and 2/2). Upstream ProcessGroupNCCL survives the "Guessing device ID" path;
-torch_musa's ProcessGroupMCCL does not.
+Result on BOTH backends (NCCL 2.28.9 / MCCL 2.11.4): rank 1 dies with
+  "[1] is setting up ... communicator and retrieving UniqueId from [0] via c10d key-value store
+   by key '1', but store->get('1') got error: wait timeout"
+and rank 0 is killed by the watchdog inside the following allreduce. P2P round trip before the hang
+is ~175 ms (comm went wrong) versus ~63 ms when it works.
+
+Verified 3/3 on each: no device -> hang; set_device(LOCAL_RANK) -> pass. Same file, both backends.
 
 Run (two machines, no torchrun):
-  machine A:  RANK=0 WORLD_SIZE=2 MASTER_ADDR=<A> MASTER_PORT=29517 python repro_minimal.py   # hangs
-  machine B:  RANK=1 WORLD_SIZE=2 MASTER_ADDR=<A> MASTER_PORT=29517 python repro_minimal.py   # times out
-Fix: pass device_id=..., or call torch.musa.set_device() before init. SETDEV=1 / EAGER=1 select those.
+  machine A:  RANK=0 WORLD_SIZE=2 MASTER_ADDR=<A> MASTER_PORT=29517 BACKEND=nccl|mccl python repro_minimal.py
+  machine B:  RANK=1 ... python repro_minimal.py
+  SETDEV=0 (default) reproduces; SETDEV=1 or EAGER=1 applies the workaround.
 """
 import os, sys, time
 from datetime import timedelta
@@ -30,7 +36,7 @@ try:
 except Exception:
     pass
 
-BACKEND = os.environ.get("BACKEND", "mccl")
+BACKEND = os.environ.get("BACKEND", "nccl")
 RANK = int(os.environ["RANK"]); WORLD = int(os.environ["WORLD_SIZE"])
 SETDEV = os.environ.get("SETDEV", "0") == "1"      # 0 = the failing case (no set_device)
 EAGER = os.environ.get("EAGER", "0") == "1"        # 1 = workaround via device_id

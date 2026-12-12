@@ -10,7 +10,7 @@ else
   # Socket path: still cross-machine, but no RoCE at all. Isolates "cross-machine" from "IB".
   export MCCL_SOCKET_IFNAME=bond0 MCCL_IB_DISABLE=1
 fi
-export MCCL_DEBUG=WARN FORCED_DEV="${FORCED_DEV:-0}" POLICY="${POLICY:-none}"
+export MCCL_DEBUG=WARN DEVS="${DEVS:-0,1}" MODE="${MODE:-with_barrier}" FORCED_DEV="${FORCED_DEV:-0}" POLICY="${POLICY:-none}"
 cd /mnt/his_test/shanzhiyu/qwen_omni_repro_20261201/three_issues/bugpack
 export SETDEV="${SETDEV:-0}"
 export SWITCH="${V:-}"
