@@ -41,8 +41,8 @@ for rep in range(1, REPEAT + 1):
     time.sleep(1)
     port = 29700 + rep * 3 + int(USE_IB)
     vtag = os.environ.get("V", "")
-    setdev = os.environ.get("SETDEV", "1")
-    n1 = f"SETDEV={setdev} PROBE={PROBE} V={vtag} RANK=1 ORDER={ORDER} EAGER={EAGER} USE_IB={USE_IB} MASTER_PORT={port} bash {R}/three_issues/bugpack/repro_xnode_musa.sh > {OUT}/{TAG}.r{rep}.n1.log 2>&1"
+    setdev = os.environ.get("SETDEV", "1"); fdev = os.environ.get("FORCED_DEV", "0"); pol = os.environ.get("POLICY", "none")
+    n1 = f"POLICY={pol} FORCED_DEV={fdev} SETDEV={setdev} PROBE={PROBE} V={vtag} RANK=1 ORDER={ORDER} EAGER={EAGER} USE_IB={USE_IB} MASTER_PORT={port} bash {R}/three_issues/bugpack/repro_xnode_musa.sh > {OUT}/{TAG}.r{rep}.n1.log 2>&1"
     # SKEW_S: delay ONE rank's entry into the rendezvous (simulates a slow/cold node). Default 0.
     # SKEW_WHO: which rank is delayed (1 = rank 1 late, as in a node1-first launch where node1 is cold;
     #            0 = rank 0 late). Last night's failing run had rank 1 entering ~30 s after rank 0.
@@ -50,7 +50,7 @@ for rep in range(1, REPEAT + 1):
     n1_cmd = f"sleep {skew}; {n1}" if skew_who == "1" else n1
     sshx(N["1"], f"docker exec -d mccl_rp bash -c '{n1_cmd}'")
     time.sleep(3)
-    n0 = f"SETDEV={setdev} PROBE={PROBE} V={vtag} RANK=0 ORDER={ORDER} EAGER={EAGER} USE_IB={USE_IB} MASTER_PORT={port} bash {R}/three_issues/bugpack/repro_xnode_musa.sh > {OUT}/{TAG}.r{rep}.n0.log 2>&1"
+    n0 = f"POLICY={pol} FORCED_DEV={fdev} SETDEV={setdev} PROBE={PROBE} V={vtag} RANK=0 ORDER={ORDER} EAGER={EAGER} USE_IB={USE_IB} MASTER_PORT={port} bash {R}/three_issues/bugpack/repro_xnode_musa.sh > {OUT}/{TAG}.r{rep}.n0.log 2>&1"
     if skew_who == "0":
         sshx(N["0"], f"docker exec -d mccl_rp bash -c '{n0}'", timeout=30)
         time.sleep(3 + skew)

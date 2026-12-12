@@ -1,0 +1,87 @@
+WARNING: Error loading config file: /home/mccxadmin/.docker/config.json: open /home/mccxadmin/.docker/config.json: permission denied
+
+########## every place a device is obtained for a collective (not p2p):
+
+129:inline at::Device getDevice(at::Tensor& tensor) {
+
+130:  return tensor.device();
+
+2321:        t.get_device() == tensors[0].get_device(),
+
+2599:  auto device = getDevice(inputs[0]);
+
+2781:  auto device = getDevice(inputs[0]);
+
+2974:  auto device = getDevice(tensor);
+
+########## allreduce_impl full body:
+
+at L3250
+
+}
+
+
+
+c10::intrusive_ptr<Work> ProcessGroupMCCL::allreduce_impl(
+
+    at::Tensor& tensor,
+
+    const char* profilingTitle,
+
+    const AllreduceOptions& opts) {
+
+  return collective(
+
+      tensor,
+
+      tensor,
+
+      [&](at::Tensor& input,
+
+          at::Tensor& output,
+
+          mcclComm_t comm,
+
+          c10::musa::MUSAStream& stream) {
+
+        auto mcclDataType = getMcclDataType(input.scalar_type());
+
+        auto mcclReduceOp =
+
+            getMcclReduceOp(opts.reduceOp, input, mcclDataType, comm);
+
+        return mcclAllReduce(
+
+            input.data_ptr(),
+
+            output.data_ptr(),
+
+            input.numel(),
+
+            mcclDataType,
+
+            mcclReduceOp,
+
+            comm,
+
+            stream.stream());
+
+      },
+
+########## the collective( template signature and its first device/key lines:
+
+2585:c10::intrusive_ptr<Work> ProcessGroupMCCL::collective(
+
+3183:c10::intrusive_ptr<Work> ProcessGroupMCCL::collective(
+
+3208:c10::intrusive_ptr<Work> ProcessGroupMCCL::collective(
+
+15:  auto device = getDevice(inputs[0]);
+
+18:  at::musa::OptionalMUSAGuard gpuGuard(device);
+
+30:  const auto key = getKeyFromDevice(device);
+
+33:    mcclComm = initMCCLComm(key, device, opType);
+
+########## getDevice definition:
