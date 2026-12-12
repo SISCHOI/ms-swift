@@ -1,0 +1,227 @@
+WARNING: Error loading config file: /home/mccxadmin/.docker/config.json: open /home/mccxadmin/.docker/config.json: permission denied
+
+########## pointToPoint (from L2953)
+
+c10::intrusive_ptr<Work> ProcessGroupMCCL::pointToPoint(
+
+    at::Tensor& tensor,
+
+    Fn fn,
+
+    int peer,
+
+    OpType opType,
+
+    PreProcess pre,
+
+    PostProcess post,
+
+    const char* profilingTitle) {
+
+  // avoidRecordStreams_ note:
+
+  // send, recv, and irecv should be ok with avoidRecordStreams,
+
+  // However, for isend, I don't think the API requires the user
+
+  // to wait() on the returned handle, so ProcessGroupMCCL can't know
+
+  // when it's safe to release the input back to the allocator,
+
+  // and the present call has no way to know it's not an isend.
+
+  // Therefore, we warn and fall back to the typical recordStream logic:
+
+  if (avoidRecordStreams_) {
+
+    TORCH_WARN_ONCE(
+
+        "TORCH_MCCL_AVOID_RECORD_STREAMS=1 has no effect for point-to-point ",
+
+        "collectives.");
+
+  }
+
+
+
+  auto device = getDevice(tensor);
+
+  at::musa::OptionalMUSAGuard gpuGuard(device);
+
+
+
+  std::string key;
+
+  int p2pRank = 0, p2pTargetRank = 0;
+
+  bool isSendRecvSelf = false;
+
+  // For batch_isend_irecv, mcclGroupStart() would be called upfront
+
+  bool batchP2P = mcclActiveGroupCounter_ > 0;
+
+  if (batchP2P) {
+
+    // For batch P2P, we need to treat it like a collective when selecting
+
+    // communicator, because other ranks can call into this batch other than my
+
+    // rank and my peer
+
+    key = getKeyFromDevice(device);
+
+    p2pRank = rank_;
+
+    p2pTargetRank = peer;
+
+  } else {
+
+    // For single P2P, preserve the old two-rank behavior (to avoid perf diff)
+
+    key = getKeySendRecv(rank_, peer);
+
+    p2pRank = rank_ <= peer ? 0 : 1;
+
+    isSendRecvSelf = rank_ == peer;
+
+    p2pTargetRank = isSendRecvSelf ? 0 : 1 - p2pRank;
+
+
+
+    if (!coalescing_state_) {
+
+      // Bump P2P sequence number.
+
+      seqP2P_++;
+
+    }
+
+  }
+
+
+
+  // Bump the logical operation counter regardless of whether this op is
+
+  // coalesced or individual
+
+  op_id_++;
+
+
+
+  std::shared_ptr<MCCLComm> mcclComm = getMCCLComm(key);
+
+  if (mcclComm == nullptr) {
+
+    mcclComm = initMCCLComm(key, device, opType, p2pRank, isSendRecvSelf);
+
+  }
+
+
+
+  if (coalescing_state_ & CoalActive) {
+
+    // Bump  seqP2P_ once per coalesced group, not once per individual op.
+
+    if ((coalescing_state_ & CoalP2P) == 0) {
+
+      seqP2P_++;
+
+    }
+
+    coalescing_state_ |= CoalP2P;
+
+    if (coalescedDevice_.index() < 0) {
+
+      coalescedDevice_ = device;
+
+    } else {
+
+      TORCH_CHECK(
+
+          coalescedDevice_.index() == device.index(), MULTI_DEVICE_ERROR_MSG);
+
+    }
+
+    if (coalescedComm_ == nullptr) {
+
+      coalescedComm_ = mcclComm;
+
+    } else {
+
+      TORCH_CHECK(coalescedComm_ == mcclComm, MULTI_DEVICE_ERROR_MSG);
+
+    }
+
+  }
+
+########## allreduce body: which key
+
+      globalRankStart, // globalRankStart
+
+      globalRankStride, // globalRankStride
+
+      this->getSize()); // worldSize
+
+
+
+  // avoidRecordStreams_ note: collective() will stash tensors.
+
+  return allreduce_impl(tensor, "mccl:all_reduce", opts);
+
+}
+
+
+
+c10::intrusive_ptr<Work> ProcessGroupMCCL::allreduce_coalesced(
+
+    std::vector<at::Tensor>& tensors,
+
+    const AllreduceCoalescedOptions& opts) {
+
+  auto total_numel = check_gpu_tensors_same_device(tensors);
+
+
+
+  // @lint-ignore CLANGTIDY
+
+  RECORD_PARAM_COMMS_DATA(
+
+      std::make_tuple(
+
+          static_cast<int64_t>(seqCollective_) + 1,
+
+          false), // seq + 1 to match collective and assume only one collective
+
+                  // in coalesed range
+
+      std::make_tuple(pg_uid_, pg_desc_), // PG name tuple
+
+      tensors, // inputTensors
+
+      tensors, // outputTensors
+
+      rank_, // rank
+
+      "allreduce_coalesced", // collective name
+
+      total_numel, // inNelems
+
+      total_numel, // outNelems
+
+      tensors[0].scalar_type(), // dType
+
+      // I'm not sure what in,outSplitSizes mean here.
+
+      std::vector<int64_t>(), // inSplitSizes
+
+      std::vector<int64_t>(), // outSplitSizes
+
+      globalRankStart, // globalRankStart
+
+      globalRankStride, // globalRankStride
+
+      this->getSize()); // worldSize
+
+########## Collective() key derivation
+
+sed: -e expression #1, char 1: unknown command: `,'

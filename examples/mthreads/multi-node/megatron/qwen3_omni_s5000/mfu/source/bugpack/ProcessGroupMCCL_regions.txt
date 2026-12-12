@@ -1,0 +1,421 @@
+WARNING: Error loading config file: /home/mccxadmin/.docker/config.json: open /home/mccxadmin/.docker/config.json: permission denied
+
+########## guessDeviceId (L3932-3999)
+
+c10::DeviceIndex ProcessGroupMCCL::guessDeviceId() const {
+
+  // 1st choice: don't use this function if your API can take a device_id
+
+  // argument.
+
+  if (getBoundDeviceId().has_value()) {
+
+    // 2nd choice: Use the bound GPU device id if available.
+
+    // Bounded device id can be passed to `init_process_group`.
+
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
+
+    return getBoundDeviceId().value().index();
+
+  } else if (!usedDeviceIdxs_.empty()) {
+
+    // 3rd choice: infer the device id from the used device ids.
+
+    return *usedDeviceIdxs_.begin();
+
+  }
+
+  // This means there is not yet a MCCL collective being called
+
+  // Here we have to use the best guesses and will use a single GPU to call
+
+  // allreduce to achieve barrier.
+
+  // In case the multiple processes fall into the same node, we use rank to
+
+  // ensure that each process is on a different GPU
+
+  // Note: it is better to use global rank because the group-local rank can be
+
+  // offset wrt the device id if intra-node GPUs are sharded into multiple
+
+  // dimensions.
+
+  int devIdx = globalRank() % localDeviceCount_;
+
+  LOG(WARNING)
+
+      << logPrefix()
+
+      << c10::str(
+
+             " using GPU ",
+
+             devIdx,
+
+             " as device used by this process is currently unknown. ",
+
+             "This can potentially cause a hang if this rank to GPU mapping is incorrect. ",
+
+             "You can pecify device_id in init_process_group() to force use of a particular device.");
+
+  return static_cast<c10::DeviceIndex>(devIdx);
+
+}
+
+
+
+c10::intrusive_ptr<Work> ProcessGroupMCCL::barrier(const BarrierOptions& opts) {
+
+  RECORD_PARAM_COMMS(
+
+      std::make_tuple(
+
+          static_cast<int64_t>(seqCollective_) + 1,
+
+          false), // seq + 1 to match collective
+
+      std::make_tuple(pg_uid_, pg_desc_), // PG name tuple
+
+      rank_, // rank
+
+      "barrier", // collective name
+
+      0, // inNelems
+
+      0, // outNelems
+
+      at::kByte, // dType
+
+      std::vector<int64_t>(), // inSplitSizes
+
+      std::vector<int64_t>(), // outSplitSizes
+
+      globalRankStart, // globalRankStart
+
+      globalRankStride, // globalRankStride
+
+      this->getSize()); // worldSize
+
+
+
+  // Device to use for barrier
+
+  c10::DeviceIndex barDevIdx = -1;
+
+
+
+  // Select device to use for barrier
+
+  // 1st choice: Use user defined GPU device ids if provided
+
+  if (!opts.device_ids.empty()) {
+
+    // Use the first device id because PG MCCL is single-device now
+
+    barDevIdx = static_cast<c10::DeviceIndex>(opts.device_ids[0]);
+
+  } else {
+
+    // 2nd choice: Use the bound or used GPU device id if available.
+
+    barDevIdx = guessDeviceId();
+
+  }
+
+
+
+  TORCH_CHECK_WITH(
+
+      ValueError,
+
+      barDevIdx >= 0,
+
+      "Failed to infer a GPU device id to perform barrier. ");
+
+  auto barDevice = at::Device(at::DeviceType::PrivateUse1, barDevIdx);
+
+
+
+########## broadcastUniqueMCCLID (L1978-2080)
+
+void ProcessGroupMCCL::broadcastUniqueMCCLID(
+
+    mcclUniqueId* mcclID,
+
+    bool isSingleP2POp,
+
+    const std::string& p2pKey,
+
+    int p2pRank) {
+
+  // For collective operations:
+
+  // For every MCCL communicator that we create we need to broadcast
+
+  // a unique ID from rank 0 to all other ranks. This broadcast is
+
+  // done by rank 0 setting a key in the store and all other ranks
+
+  // retrieving the contents of that key. A single process group
+
+  // may create multiple MCCL communicators, so we use a sequence
+
+  // number to differentiate between them.
+
+  // For single point-to-point operations:
+
+  // The sequence number will only be increased on 2 out of all the
+
+  // processes in a Process Group. So all following collective
+
+  // operations will see different sequence numbers which will cause
+
+  // runtime errors. To avoid that, use the src:target pair instead
+
+  // of sequence number for p2p communications.
+
+
+
+  std::string storeKey;
+
+  if (!isSingleP2POp) {
+
+    storeKey = std::to_string(mcclCommCounter_++);
+
+  } else {
+
+    storeKey = p2pKey;
+
+  }
+
+  if (rank_ == 0 || (isSingleP2POp && p2pRank == 0)) {
+
+    auto vec = std::vector<uint8_t>(
+
+        reinterpret_cast<uint8_t*>(mcclID),
+
+        reinterpret_cast<uint8_t*>(mcclID) + MCCL_UNIQUE_ID_BYTES);
+
+    store_->set(storeKey, vec);
+
+  } else {
+
+    try {
+
+      auto vec = store_->get(storeKey);
+
+      TORCH_CHECK(vec.size() == MCCL_UNIQUE_ID_BYTES);
+
+      std::memcpy(mcclID, vec.data(), vec.size());
+
+    } catch (const std::exception& e) {
+
+      std::string exceptionMsg = c10::str(
+
+          "[",
+
+          rank_,
+
+          "] is setting up MCCL communicator and "
+
+          "retrieving McclUniqueId from [0] via c10d key-value store by key '",
+
+          storeKey,
+
+          "', but store->get('",
+
+          storeKey,
+
+          "') got error: ");
+
+      TORCH_CHECK(
+
+          false,
+
+          exceptionMsg + e.what() +
+
+              ". This may indicate a possible application crash on rank 0 or a network set up issue.");
+
+    } catch (...) {
+
+      TORCH_CHECK(
+
+          false,
+
+          c10::str(
+
+              "Unknown exception while [",
+
+              rank_,
+
+              "] is setting up MCCL communicator and "
+
+              "retrieving McclUniqueId from [0] via c10d key-value store by key '",
+
+              storeKey,
+
+              "'",
+
+              ". This may indicate a possible application crash on rank 0 or a network set up issue."));
+
+    }
+
+  }
+
+}
+
+
+
+std::shared_ptr<MCCLComm> ProcessGroupMCCL::initMCCLComm(
+
+    const std::string& deviceKey,
+
+    at::Device& device,
+
+    OpType opType,
+
+    int p2pRank,
+
+    bool isSendRecvSelf) {
+
+  // Sanity check
+
+  if (deviceKey.empty()) {
+
+    C10_THROW_ERROR(
+
+        DistBackendError,
+
+        "Not able to create/get the MCCL Communicator since "
+
+        "the GPU devices are not known");
+
+  }
+
+  if (bound_device_id_) {
+
+    if (*bound_device_id_ != device) {
+
+      LOG(ERROR) << logPrefix() << "Tensor found on device " << device
+
+                 << " but backend constrained to " << *bound_device_id_;
+
+      C10_THROW_ERROR(
+
+          DistBackendError,
+
+          "Attempt to perform collective on tensor not on device passed to init_process_group");
+
+    }
+
+  }
+
+
+
+  usedDeviceIdxs_.insert(device.index());
+
+
+
+  // MCCL communicator not cached, create a new entry
+
+  std::shared_ptr<MCCLComm> mcclComm;
+
+
+
+  // Create the unique MCCL ID and broadcast it
+
+  mcclUniqueId mcclID;
+
+
+
+  // reset log prefix to include group_desc
+
+  logPrefix_ = createLogPrefix();
+
+
+
+  // For batch_isend_irecv, ncclGroupStart() would be called upfront
+
+  bool batchP2P = mcclActiveGroupCounter_ > 0;
+
+  bool singleP2POp = isP2POp(opType, batchP2P);
+
+
+
+  // Get the device index
+
+########## the lazy single-P2P-op call site (L2140-2175)
+
+  // TODO : mccl does not support ScalableInit
+
+  bool useScalableInit = false;
+
+  if (useScalableInit) {
+
+  } else {
+
+    // To simplify conditional nesting, just create the ncclComms[i]
+
+    // entry if it hasn't been yet rather than untangling the
+
+    // conditions that might have resulted in a split above.
+
+    if (!mcclComm) {
+
+      if (!isSendRecvSelf) {
+
+        // For point-to-point communication, lower rank of the two will get
+
+        // unique id.
+
+        if (rank_ == 0 || (singleP2POp && p2pRank == 0)) {
+
+          C10D_MCCL_CHECK(mcclGetUniqueId(&mcclID), std::nullopt);
+
+        }
+
+
+
+        // Broadcast so that each process can have a unique MCCL ID
+
+        auto timeStarted = std::chrono::steady_clock::now();
+
+        broadcastUniqueMCCLID(&mcclID, singleP2POp, deviceKey, p2pRank);
+
+        auto timerDeltaMs =
+
+            std::chrono::duration_cast<std::chrono::duration<double>>(
+
+                std::chrono::steady_clock::now() - timeStarted)
+
+                .count() *
+
+            1000;
+
+        LOG(INFO) << logPrefix()
+
+                  << "ProcessGroupMCCL broadcast unique ID through store took "
+
+                  << timerDeltaMs << " ms";
+
+      }
+
+
+
+      // TODO: mccl has no config
+
+      mcclComm = MCCLComm::create(numRanks, rank, mcclID, deviceIndex);
+
+    }
+
+  }
+
+
+
+  // Creates the MCCL streams
+
+  bool force_high = getCvarBool(TORCH_MCCL_HIGH_PRIORITY, false);
+
+  auto streamVal = at::musa::getStreamFromPool(

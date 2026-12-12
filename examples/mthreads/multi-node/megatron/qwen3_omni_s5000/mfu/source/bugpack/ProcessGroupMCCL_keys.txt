@@ -1,0 +1,251 @@
+WARNING: Error loading config file: /home/mccxadmin/.docker/config.json: open /home/mccxadmin/.docker/config.json: permission denied
+
+########## localDeviceCount_ / usedDeviceIdxs_ definitions
+
+717:  this->localDeviceCount_ = static_cast<int>(c10::musa::device_count());
+
+1094:    if (rank_ % localDeviceCount_ == 0) {
+
+2065:  usedDeviceIdxs_.insert(device.index());
+
+3940:  } else if (!usedDeviceIdxs_.empty()) {
+
+3942:    return *usedDeviceIdxs_.begin();
+
+3952:  int devIdx = globalRank() % localDeviceCount_;
+
+########## deviceKey construction (getDeviceKey / deviceKey =)
+
+106:inline at::DeviceIndex getIndexFromDeviceKey(const std::string& deviceKey) {
+
+110:    index = std::stoi(deviceKey);
+
+113:        "Invalid deviceKey: ", deviceKey, ",", e.what(), ".");
+
+2043:    const std::string& deviceKey,
+
+2049:  if (deviceKey.empty()) {
+
+2157:        broadcastUniqueMCCLID(&mcclID, singleP2POp, deviceKey, p2pRank);
+
+2180:    inInitializationCommMap_.emplace(deviceKey, mcclComm);
+
+2201:  mcclStreams_.emplace(deviceKey, streamVal);
+
+2208:  mcclEvents_.emplace(deviceKey, at::musa::MUSAEvent(musaEventDisableTiming));
+
+2211:  auto it = inInitializationCommMap_.find(deviceKey);
+
+2215:    devMCCLCommMap_.emplace(deviceKey, std::move(it->second));
+
+2216:    inInitializationCommMap_.erase(deviceKey);
+
+2244:  it = devMCCLCommMap_.find(deviceKey);
+
+2251:    const std::string& deviceKey) {
+
+2253:  if (devMCCLCommMap_.find(deviceKey) != devMCCLCommMap_.end()) {
+
+2255:    return devMCCLCommMap_[deviceKey];
+
+########## Collective entry: which key does allreduce use to look up the comm?
+
+2250:std::shared_ptr<MCCLComm> ProcessGroupMCCL::getMCCLComm(
+
+2615:  std::shared_ptr<MCCLComm> mcclComm = getMCCLComm(key);
+
+2801:  std::shared_ptr<MCCLComm> mcclComm = getMCCLComm(key);
+
+3006:  std::shared_ptr<MCCLComm> mcclComm = getMCCLComm(key);
+
+3277:c10::intrusive_ptr<Work> ProcessGroupMCCL::allreduce(
+
+########## getMCCLComm (from L2250)
+
+std::shared_ptr<MCCLComm> ProcessGroupMCCL::getMCCLComm(
+
+    const std::string& deviceKey) {
+
+  std::lock_guard<std::mutex> lock(mutex_);
+
+  if (devMCCLCommMap_.find(deviceKey) != devMCCLCommMap_.end()) {
+
+    // Reuse the cached communicator if there is one.
+
+    return devMCCLCommMap_[deviceKey];
+
+  }
+
+  return nullptr;
+
+}
+
+
+
+uint64_t ProcessGroupMCCL::getCommSplitCounter() const {
+
+  uint64_t ret = 0;
+
+  for (const auto& i : devMCCLCommMap_) {
+
+    auto& mcclComm = i.second;
+
+    ret += mcclComm->getCommSplitCounter();
+
+  }
+
+  return ret;
+
+}
+
+
+
+namespace {
+
+
+
+// Check validity of tensor
+
+void check_gpu_single_tensor(
+
+    const at::Tensor& tensor,
+
+    const bool p2p = false // whether operation is a P2P operation
+
+) {
+
+  if (!tensor.is_musa() || tensor.is_sparse()) {
+
+    TORCH_CHECK(false, "Tensors must be MUSA and dense");
+
+  }
+
+  if (!tensor.is_contiguous(tensor.suggest_memory_format())) {
+
+    if (p2p) {
+
+      TORCH_WARN_ONCE(
+
+          "Detected non-contiguous tensor in P2P operations. It is user "
+
+          "responsibility to guarantee that source and destination tensors have "
+
+          "the same contiguity format.");
+
+    } else {
+
+      TORCH_CHECK(false, "Tensors must be contiguous");
+
+    }
+
+  }
+
+}
+
+
+
+// Checks that all `tensors' have the same type and shape and reside on the same
+
+// GPU.
+
+// TODO: test_c10d_mccl.py should consider adding tests for the error conditions
+
+// here, ie, that deliberately pass invalid tensors and check the right
+
+// exception is thrown. The "Expected list of tensors on the same device"
+
+########## _isend_irecv / send: how p2pKey is formed
+
+c10::intrusive_ptr<Work> ProcessGroupMCCL::send(
+
+    std::vector<at::Tensor>& tensors,
+
+    int dstRank,
+
+    int /* unused */) {
+
+  TORCH_CHECK(tensors.size() == 1, MULTI_DEVICE_ERROR_MSG);
+
+  auto tensor = tensors.back();
+
+  check_gpu_single_tensor(tensor, true);
+
+
+
+  RECORD_PARAM_COMMS_DATA(
+
+      std::make_tuple(
+
+          static_cast<int64_t>(seqP2P_) + (coalescing_state_ & CoalP2P ? 0 : 1),
+
+          true), // the 1st p2p in coalesced range sets coalescing_state_ and
+
+                 // bumps seqP2P_
+
+      std::make_tuple(pg_uid_, pg_desc_), // PG name tuple
+
+      tensors, // inputTensors
+
+      tensors, // outputTensors
+
+      dstRank, // dst rank
+
+      "send", // collective name
+
+      tensor.numel(), // inNelems
+
+      tensor.numel(), // outNelems
+
+      tensor.scalar_type(), // dType
+
+      std::vector<int64_t>(), // inSplitSizes
+
+      std::vector<int64_t>(), // outSplitSizes
+
+      globalRankStart, // globalRankStart
+
+      globalRankStride, // globalRankStride
+
+      this->getSize()); // worldSize
+
+
+
+  auto ret = pointToPoint(
+
+      tensor,
+
+      [&](at::Tensor& input,
+
+          mcclComm_t comm,
+
+          c10::musa::MUSAStream& stream,
+
+          int dst) {
+
+        return mcclSend(
+
+            input.data_ptr(),
+
+            input.numel(),
+
+            getMcclDataType(input.scalar_type()),
+
+            dst,
+
+            comm,
+
+            stream.stream());
+
+      },
+
+      dstRank,
+
+      OpType::SEND,
+
+      c10::str("mccl:send ", rank_, "->", dstRank).c_str());
+
+  return ret;
+
+}
+
+
