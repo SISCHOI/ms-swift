@@ -1,0 +1,185 @@
+lib=/usr/local/musa/lib/libmccl.so.2 size=17 stripped=0
+
+== dynamic symbols total: 2629   with names: 2433
+
+== functions whose name hints at IB/bootstrap/topo/socket/transport:
+
+__device_stub__mcclKernel_Reduce_RING_LL_Max_half(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_RING_LL_Min_half(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_RING_LL_Sum_half(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_TREE_LL_Max_half(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_TREE_LL_Min_half(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_TREE_LL_Sum_half(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_RING_LL_Max_float(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_RING_LL_Min_float(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_RING_LL_Prod_half(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_RING_LL_Sum_float(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_TREE_LL_Max_float(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_TREE_LL_Min_float(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_TREE_LL_Prod_half(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_TREE_LL_Sum_float(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_RING_LL_Max_double(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_RING_LL_Max_int8_t(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_RING_LL_Min_double(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_RING_LL_Min_int8_t(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_RING_LL_Prod_float(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_RING_LL_Sum_double(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_RING_LL_Sum_int8_t(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_TREE_LL_Max_double(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_TREE_LL_Max_int8_t(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_TREE_LL_Min_double(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_TREE_LL_Min_int8_t(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_TREE_LL_Prod_float(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_TREE_LL_Sum_double(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_TREE_LL_Sum_int8_t(mcclWorkElem)
+
+__device_stub__mcclKernel_AllReduce_RING_LL_Max_half(mcclWorkElem)
+
+__device_stub__mcclKernel_AllReduce_RING_LL_Min_half(mcclWorkElem)
+
+__device_stub__mcclKernel_AllReduce_RING_LL_Sum_half(mcclWorkElem)
+
+__device_stub__mcclKernel_AllReduce_TREE_LL_Max_half(mcclWorkElem)
+
+__device_stub__mcclKernel_AllReduce_TREE_LL_Min_half(mcclWorkElem)
+
+__device_stub__mcclKernel_AllReduce_TREE_LL_Sum_half(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_COLLNET_LL_Max_half(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_COLLNET_LL_Min_half(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_COLLNET_LL_Sum_half(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_RING_LL128_Max_half(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_RING_LL128_Min_half(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_RING_LL128_Sum_half(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_RING_LL_Max_int32_t(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_RING_LL_Max_int64_t(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_RING_LL_Max_uint8_t(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_RING_LL_Min_int32_t(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_RING_LL_Min_int64_t(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_RING_LL_Min_uint8_t(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_RING_LL_Prod_double(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_RING_LL_Prod_int8_t(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_RING_LL_Sum_int32_t(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_RING_LL_Sum_int64_t(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_RING_LL_Sum_uint8_t(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_TREE_LL128_Max_half(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_TREE_LL128_Min_half(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_TREE_LL128_Sum_half(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_TREE_LL_Max_int32_t(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_TREE_LL_Max_int64_t(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_TREE_LL_Max_uint8_t(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_TREE_LL_Min_int32_t(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_TREE_LL_Min_int64_t(mcclWorkElem)
+
+__device_stub__mcclKernel_Reduce_TREE_LL_Min_uint8_t(mcclWorkElem)
+
+== does libmccl import __stack_chk_fail (canary-protected build)?
+
+                 U __memcpy_chk@GLIBC_2.3.4
+
+                 U __stack_chk_fail@GLIBC_2.4
+
+== strings that look like format strings with fixed buffers on the IB path:
+
+%s:%d -> %d
+
+%s%s%s%s%s
+
+%s:%d Musa failure '%s'
+
+%s:%d Musa Host Alloc Size %ld pointer %p
+
+%s:%d Musa Alloc Size %ld pointer %p
+
+%s<%s>
+
+%s: opCount %lx sendbuff %p recvbuff %p count %zi datatype %d op %d root %d comm %p [nranks=%d] stream %p
+
+%s:%d -> %d [Async thread]
+
+%s:%d:%d [%d] %s:%d MCCL WARN 
+
+%s:%d:%d [%d] MCCL INFO 
+
+%s:%d:%d [%d] MCCL RECORD 
+
+%s:%d:%d [%d] %f %s:%d MCCL TRACE 
+
+IB/RoCE H3
+
+RoCE
+
+bootstrap.cc
+
+Bootstrap : no socket interface found
+
+bootstrapNetInit
+
+Bootstrap : Using%s
+
+bootstrapCreateRoot
+
+bootstrapGetUniqueId
+
+bootstrapRemAlloc
+
+bootstrapRemFree
+
+bootstrapInit
+
+bootstrapAllGather
+
+bootstrapSend
+
+bootstrapBarrier
