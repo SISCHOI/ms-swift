@@ -1,0 +1,33 @@
+WARNING: Error loading config file: /home/mccxadmin/.docker/config.json: open /home/mccxadmin/.docker/config.json: permission denied
+
+/usr/local/musa/lib/libmccl.so.2: 2433 function symbols, stripped=0
+
+
+
+offset 0xe06c9 (919241):
+
+  nearest below : 0xd9900  mcclReduceScatter   (+0x6dc9 = 28105 bytes into it)
+
+  nearest above : 0xf9490  _Z57__device_stub__mcclKernel_SendRecv_RING_SIMPLE_Sum_int8_t12mcclWorkElem   (function size <= 0x1fb90 = 129936 bytes)
+
+  neighbourhood (prev 6 / next 3):
+
+    0xd8820  mcclGather
+
+    0xd8d00  mcclAllReduce
+
+    0xd9060  mcclAllGather
+
+    0xd9350  mcclBroadcast
+
+    0xd9610  mcclBcast
+
+    0xd9630  mcclReduce
+
+    0xd9900  mcclReduceScatter <== faulting
+
+    0xf9490  _Z57__device_stub__mcclKernel_SendRecv_RING_SIMPLE_Sum_int8_t12mcclWorkElem
+
+    0xf95a0  _Z58__device_stub__mcclKernel_AllGather_TREE_SIMPLE_Sum_int8_t12mcclWorkElem
+
+    0xf9620  _Z57__device_stub__mcclKernel_AllGather_TREE_LL128_Sum_int8_t12mcclWorkElem

@@ -1,0 +1,177 @@
+WARNING: Error loading config file: /home/mccxadmin/.docker/config.json: open /home/mccxadmin/.docker/config.json: permission denied
+
+sed: -e expression #1, char 9: unknown option to `s'
+
+== section containing the offset:
+
+.note.gnu.build-id 0000000000000270 0000000000000270
+
+.gnu.hash 0000000000000298 0000000000000298
+
+.dynsym 00000000000050c0 00000000000050c0
+
+.dynstr 0000000000014750 0000000000014750
+
+.gnu.version 0000000000044384 0000000000044384
+
+.gnu.version_r 0000000000045810 0000000000045810
+
+.rela.dyn 00000000000459b0 00000000000459b0
+
+.rela.plt 0000000000089888 0000000000089888
+
+.init 000000000008b000 000000000008b000
+
+.plt 000000000008b020 000000000008b020
+
+.text 000000000008bcb0 000000000008bcb0
+
+.fini 000000000015fc64 000000000015fc64
+
+.rodata 0000000000160000 0000000000160000
+
+.mt_fatbin 0000000000190658 0000000000190658
+
+.eh_frame_hdr 00000000086961dc 00000000086961dc
+
+.eh_frame 000000000869c368 000000000869c368
+
+.gcc_except_table 00000000086bf5e0 00000000086bf5e0
+
+.tbss 00000000086c1c00 00000000086c1c00
+
+.init_array 00000000086c1c00 00000000086c1c00
+
+.fini_array 00000000086c1cc0 00000000086c1cc0
+
+== instructions around the canary failure (return addr = after the call):
+
+
+
+/usr/local/musa/lib/libmccl.so.2:     file format elf64-x86-64
+
+
+
+
+
+Disassembly of section .text:
+
+
+
+00000000000e0649 <mcclReduceScatter@@Base+0x6d49>:
+
+   e0649:	00 bf 02 00 00 00    	add    %bh,0x2(%rdi)
+
+   e064f:	48 c7 c6 ff ff ff ff 	mov    $0xffffffffffffffff,%rsi
+
+   e0656:	b9 06 01 00 00       	mov    $0x106,%ecx
+
+   e065b:	41 b9 00 04 00 00    	mov    $0x400,%r9d
+
+   e0661:	31 c0                	xor    %eax,%eax
+
+   e0663:	e8 68 b6 fc ff       	call   abcd0 <mcclGroupEnd@@Base+0x3200>
+
+   e0668:	48 83 3d a8 dd 5e 08 	cmpq   $0x0,0x85edda8(%rip)        # 86ce418 <_Z62__device_stub__mcclKernel_AllReduce_FCX_LL_SumPostDiv_uint64_t12mcclWorkElem@@Base+0x856f598>
+
+   e066f:	00 
+
+   e0670:	74 05                	je     e0677 <mcclReduceScatter@@Base+0x6d77>
+
+   e0672:	e8 59 b1 fa ff       	call   8b7d0 <_ZTH15mcclDebugNoWarn@plt>
+
+   e0677:	66 48 8d 3d 69 ef 5e 	data16 lea 0x85eef69(%rip),%rdi        # 86cf5e8 <_Z62__device_stub__mcclKernel_AllReduce_FCX_LL_SumPostDiv_uint64_t12mcclWorkElem@@Base+0x8570768>
+
+   e067e:	08 
+
+   e067f:	66 66 48 e8 59 b4 fa 	data16 data16 rex.W call 8bae0 <__tls_get_addr@plt>
+
+   e0686:	ff 
+
+   e0687:	83 38 00             	cmpl   $0x0,(%rax)
+
+   e068a:	0f 85 c0 fe ff ff    	jne    e0550 <mcclReduceScatter@@Base+0x6c50>
+
+   e0690:	48 8d 15 d7 82 08 00 	lea    0x882d7(%rip),%rdx        # 16896e <_Z62__device_stub__mcclKernel_AllReduce_FCX_LL_SumPostDiv_uint64_t12mcclWorkElem@@Base+0x9aee>
+
+   e0697:	4c 8d 05 a0 fd 07 00 	lea    0x7fda0(%rip),%r8        # 16043e <_Z62__device_stub__mcclKernel_AllReduce_FCX_LL_SumPostDiv_uint64_t12mcclWorkElem@@Base+0x15be>
+
+   e069e:	4c 8d 0d 42 7b 08 00 	lea    0x87b42(%rip),%r9        # 1681e7 <_Z62__device_stub__mcclKernel_AllReduce_FCX_LL_SumPostDiv_uint64_t12mcclWorkElem@@Base+0x9367>
+
+   e06a5:	bf 04 00 00 00       	mov    $0x4,%edi
+
+   e06aa:	48 c7 c6 ff ff ff ff 	mov    $0xffffffffffffffff,%rsi
+
+   e06b1:	b9 e2 03 00 00       	mov    $0x3e2,%ecx
+
+   e06b6:	31 c0                	xor    %eax,%eax
+
+   e06b8:	6a 03                	push   $0x3
+
+   e06ba:	68 e2 03 00 00       	push   $0x3e2
+
+   e06bf:	e9 83 fe ff ff       	jmp    e0547 <mcclReduceScatter@@Base+0x6c47>
+
+   e06c4:	e8 27 b0 fa ff       	call   8b6f0 <__stack_chk_fail@plt>
+
+   e06c9:	0f 1f 80 00 00 00 00 	nopl   0x0(%rax)
+
+   e06d0:	55                   	push   %rbp
+
+   e06d1:	41 57                	push   %r15
+
+   e06d3:	41 56                	push   %r14
+
+   e06d5:	41 55                	push   %r13
+
+   e06d7:	41 54                	push   %r12
+
+== find the function start: last 'endbr64'/'push %rbp' before the offset
+
+1551:   ddf82:	55                   	push   %rbp
+
+1572:   ddfe1:	55                   	push   %rbp
+
+1854:   de480:	55                   	push   %rbp
+
+== calls made in the 0x700 bytes before the failure:
+
+e0391:	66 66 48 e8 47 b7 fa 	data16 data16 rex.W call 8bae0 <__tls_get_addr@plt>
+
+e03cd:	e8 fe b8 fc ff       	call   abcd0 <mcclGroupEnd@@Base+0x3200>
+
+e03e0:	e8 eb b3 fa ff       	call   8b7d0 <_ZTH15mcclDebugNoWarn@plt>
+
+e03ed:	66 66 48 e8 eb b6 fa 	data16 data16 rex.W call 8bae0 <__tls_get_addr@plt>
+
+e0466:	e8 65 b8 fc ff       	call   abcd0 <mcclGroupEnd@@Base+0x3200>
+
+e0479:	e8 52 b3 fa ff       	call   8b7d0 <_ZTH15mcclDebugNoWarn@plt>
+
+e0486:	66 66 48 e8 52 b6 fa 	data16 data16 rex.W call 8bae0 <__tls_get_addr@plt>
+
+e04ef:	e8 dc b7 fc ff       	call   abcd0 <mcclGroupEnd@@Base+0x3200>
+
+e04fe:	e8 cd b2 fa ff       	call   8b7d0 <_ZTH15mcclDebugNoWarn@plt>
+
+e050b:	66 66 48 e8 cd b5 fa 	data16 data16 rex.W call 8bae0 <__tls_get_addr@plt>
+
+e0547:	e8 84 b7 fc ff       	call   abcd0 <mcclGroupEnd@@Base+0x3200>
+
+e055a:	e8 71 b2 fa ff       	call   8b7d0 <_ZTH15mcclDebugNoWarn@plt>
+
+e0567:	66 66 48 e8 71 b5 fa 	data16 data16 rex.W call 8bae0 <__tls_get_addr@plt>
+
+e05a9:	e8 22 b7 fc ff       	call   abcd0 <mcclGroupEnd@@Base+0x3200>
+
+e05e8:	e8 e3 b1 fa ff       	call   8b7d0 <_ZTH15mcclDebugNoWarn@plt>
+
+e05f5:	66 66 48 e8 e3 b4 fa 	data16 data16 rex.W call 8bae0 <__tls_get_addr@plt>
+
+e0663:	e8 68 b6 fc ff       	call   abcd0 <mcclGroupEnd@@Base+0x3200>
+
+e0672:	e8 59 b1 fa ff       	call   8b7d0 <_ZTH15mcclDebugNoWarn@plt>
+
+e067f:	66 66 48 e8 59 b4 fa 	data16 data16 rex.W call 8bae0 <__tls_get_addr@plt>
+
+e06c4:	e8 27 b0 fa ff       	call   8b6f0 <__stack_chk_fail@plt>

@@ -1,0 +1,19 @@
+WARNING: Error loading config file: /home/mccxadmin/.docker/config.json: open /home/mccxadmin/.docker/config.json: permission denied
+
+nm -S lines=0  stderr=nm: /usr/local/musa/lib/libmccl.so.2: no symbols
+
+total symbols (all types): 0
+
+
+
+=== offset 0xe06c9
+
+Traceback (most recent call last):
+
+  File "/repro/three_issues/issue1_roce_multirank/resolve_sym2.py", line 34, in <module>
+
+    idx = max(i for i, s in enumerate(syms) if s[0] <= off)
+
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+ValueError: max() iterable argument is empty

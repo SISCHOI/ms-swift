@@ -1,0 +1,79 @@
+WARNING: Error loading config file: /home/mccxadmin/.docker/config.json: open /home/mccxadmin/.docker/config.json: permission denied
+
+sed: -e expression #1, char 9: unknown option to `s'
+
+== strings referenced by the function's LEAs (rodata 0x160000..0x168fff):
+
+  0x16896e:  636c546f 706f456e 68616e63 6532 mcclTopoEnhance2 6e644e69 63004e75 6d615b25 645d BondNic.Numa[%d] 61732025 64
+
+
+
+  0x16043e:  3a256420 2d3e2025 6400696e 6974 %s:%d -> %d.init 63004d43 434c5f4e 45540045 7272 .cc.MCCL_NET.Err 3a206e65 74
+
+
+
+  0x1681e7:  72617068 2f746f70 6f2e6363 004572 graph/topo.cc.Er 6f72203a 20747269 65642074 6f2063 ror : tried to c 6561746
+
+
+
+  0x1680f8:  09000000 0f000000 07000000 ................ 07000000 6d63636c 42726f61 ........mcclBroa 74000000 10000000 090
+
+
+
+  0x1681a0:  00001041 00000000 0040bf40 ...@...A.....@.@ 00005440 47505500 50434900 ......T@GPU.PCI. 4d544c00 4d544200 504
+
+
+
+== all rodata strings near 0x168000-0x168fff (log-related):
+
+ 64726563 762e6363 006d6363 /sendrecv.cc.mcc 76006d63 636c416c 6c546f41 lRecv.mcclAllToA 63636c47 61746865 72007032 ll.mcclGather.p2 6c656374 69766543 6865636b 
+
+pCollectiveCheck 00000000 10000000 09000000 ................ 07000000 10000000 07000000 ................ 00000000 01000000 00000000 ................ 00000000 04
+
+000000 00000000 ................ 00000000 08000000 00000000 ................ 00000000 04000000 00000000 ................ 00000000 02000000 00000000 ............
+
+.... 00000000 01000000 00000000 ................ 416c6c52 65647563 65000000 mcclAllReduce... 09000000 0f000000 07000000 ................ 07000000 6d63636c 416c6
+
+c47 ........mcclAllG 72000000 10000000 09000000 ather........... 07000000 10000000 07000000 ................ 42726f61 64636173 74000000 mcclBroadcast... 0900000
+
+0 0f000000 07000000 ................ 07000000 6d63636c 52656475 ........mcclRedu 10000000 09000000 0f000000 ce.............. 10000000 07000000 6d63636c ........
+
+....mccl 63655363 61747465 72000000 ReduceScatter... 09000000 0f000000 07000000 ................ 07000000 00000042 00409c45 ...........B.@.E 0000a03f 0000003f 0
+
+0008040 ...@...?...?...@ 00001041 00000000 0040bf40 ...@...A.....@.@ 00005440 47505500 50434900 ......T@GPU.PCI. 4d544c00 4d544200 50495800 MTS.MTL.MTB.PIX. 504
+
+84200 70636950 61746854 PXB.PHB.pciPathT 36340067 72617068 2f746f70 oInt64.graph/top 00457272 6f72203a 20747269 o.cc.Error : tri 6f206372 65617465 20746f6f ed t
+
+o create too 79206e6f 64657320 6f662074 many nodes of t 2564006d 63636c54 6f706f46 ype %d.mcclTopoF 656e4263 6d537769 74636865 lattenBcmSwitche 636c546f 706f507
+
+2 696e7400 s.mcclTopoPrint. 53797374 656d203a 206d6178 === System : max 68202532 2e316620 746f7461 Width %2.1f tota 74682025 322e3166 203d3d3d lWidth %2.1f === 
+
+3d3d3d3d 3d3d3d3d 3d3d3d3d .=============== 3d3d3d3d 3d3d3d3d 3d3d3d3d ================ 3d3d3d3d 3d3d3d00 64657600 ===========.dev. 546f706f 4164644e 65740067 m
+
+== the TLS symbol at 0x86cf5e8 (from the __tls_get_addr LEA):
+
+== function start: find the first 'endbr64' or 'push %rbp' at or after 0xddf82 up to e06c4
+
+   ddfe1:	55                   	push   %rbp
+
+   de480:	55                   	push   %rbp
+
+   de443:	48 83 ec 08          	sub    $0x8,%rsp
+
+   de48a:	48 81 ec 98 01 00 00 	sub    $0x198,%rsp
+
+   de6ac:	48 83 ec 08          	sub    $0x8,%rsp
+
+== stack frame size of the faulting function (sub ,%rsp near its start):
+
+   de480:	55                   	push   %rbp
+
+   de481:	41 57                	push   %r15
+
+   de483:	41 56                	push   %r14
+
+   de485:	41 55                	push   %r13
+
+   de487:	41 54                	push   %r12
+
+   de489:	53                   	push   %rbx
