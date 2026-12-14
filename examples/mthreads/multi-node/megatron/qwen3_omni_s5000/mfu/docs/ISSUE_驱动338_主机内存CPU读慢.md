@@ -9,6 +9,8 @@
 
 ---
 
+> **2026-12-14 修正**：见文末 §7。问题不在"3.3.8 版本"，在 **`mtgpu/3.3.8-server` 的一个旧 dkms 构建**。
+
 ## 1. 最小复现单元【实测】
 
 一次 `muMemAllocHost(1 MiB)` + 一次顺序 CPU 读（`ctypes.string_at`）。就这么多。
@@ -69,3 +71,19 @@ python3 probe_why_slow.py 256        # stride / cache / pagemap / GPU read
 
 不用 3.3.8，或不用 `muMemAllocHost`——改用普通内存 + `muMemHostRegister`（实测 3.3.8 上注册内存读 2,437 MiB/s，正常）。
 但 MCCL 内部硬编码用 `musaHostAlloc`，应用层改不了；需要驱动修。
+
+## 7. 2026-12-14 复核：是构建，不是版本
+
+三台 3.3.8（同机型/BIOS/内核/dkms 版本号）最小单元结果：
+
+| 主机 | dkms | `mtgpu.ko` mtime | md5 | CPU 读 1 MiB |
+| --- | --- | --- | --- | ---: |
+| 33.20 | mtgpu/3.3.8-server | Oct 8 | 2b03c658 | **363** |
+| 33.21 | mtgpu/3.3.8-server | Dec 14 11:12 | 57d82821 | 44,224 |
+| 33.23 | mtgpu/3.3.8-server | Dec 14 11:13 | 38006781 | 46,166 |
+
+`srcversion` 三台相同（`5A3D23E41E652DF34A36D05`），`.ko` 二进制不同。**同版本号下重新 dkms 构建的模块已修复。**
+
+**待做（需 root + 可中断 33.20）**：在 33.20 上 `dkms remove mtgpu/3.3.8 && dkms install mtgpu/3.3.8`，重测 `probe_min_unit.py`，预期 363 → ~44,000。这是最终 A/B。
+
+**给驱动团队的问题**：Oct 8 那个构建和 Dec 14 的构建之间，`muMemAllocHost` 的内核路径改了什么？

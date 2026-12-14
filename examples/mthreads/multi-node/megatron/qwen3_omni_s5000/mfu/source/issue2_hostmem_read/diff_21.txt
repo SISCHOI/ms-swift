@@ -1,0 +1,111 @@
+host=worker33021
+
+=== kernel: 5.15.0-105-generic  cmd: amd_iommu=off 
+
+=== mtgpu module:
+
+  filename:       /lib/modules/5.15.0-105-generic/updates/dkms/mtgpu.ko
+
+  srcversion:     5A3D23E41E652DF34A36D05
+
+  vermagic:       5.15.0-105-generic SMP mod_unload modversions 
+
+  params:
+
+    axi_timeout=8606711807
+
+    bypass_igpu_smmu=Y
+
+    CDMArbitrationOverride=0x00000000
+
+    compute_only=0
+
+    devfreq_polling_ms=200
+
+    DevMemFWHeapPolicy=0x00000005
+
+    dgpu_enable_rpm=N
+
+    disable_audio=0
+
+    DisableCE=N
+
+    DisableClockGating=N
+
+    DisableDMOverlap=N
+
+    disable_driver=N
+
+    disable_fbdev=N
+
+    disable_gpu=N
+
+    disable_hwr=N
+
+    disable_ipc_bitmask=0
+
+    disable_pcie_link_monitor=N
+
+    disable_vpu=0
+
+    disable_watchdog=N
+
+    display=mt
+
+    display_bringup_en=N
+
+    display_debug=
+
+    display_only=N
+
+    dma_desc_sysmem_enable=0
+
+    DriverMode=0x7fffffff
+
+    dsc_enable=Y
+
+    dummy_gpu=N
+
+    EmuMaxFreq=0x00000000
+
+    EnableAPMAll=0x00000002
+
+    enable_async_job_submit=0
+
+=== musa userspace:
+
+=== memory zones / MUSA reserved:
+
+=== dmesg mtgpu (load-time messages):
+
+=== NUMA / memory:
+
+  NUMA node(s):                       2
+
+  NUMA node0 CPU(s):                  0-63,128-191
+
+  NUMA node1 CPU(s):                  64-127,192-238,240-255
+
+=== IOMMU:
+
+  (no iommu groups)
+
+=== THP: always [madvise] never
+
+=== running non-k8s containers / GPU procs:
+
+  gpu0 73207MiB(81920MiB)
+
+  gpu1 73259MiB(81920MiB)
+
+  gpu2 73239MiB(81920MiB)
+
+  gpu3 73166MiB(81920MiB)
+
+  gpu4 73245MiB(81920MiB)
+
+  gpu5 73367MiB(81920MiB)
+
+  gpu6 73335MiB(81920MiB)
+
+  gpu7 73265MiB(81920MiB)

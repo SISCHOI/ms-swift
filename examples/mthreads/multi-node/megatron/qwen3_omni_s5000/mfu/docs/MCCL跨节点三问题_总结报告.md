@@ -92,7 +92,27 @@ rank1 的 current device 默认是 0（没人设），所以 barrier 把 comm �
 | `set_device(LOCAL_RANK)` | ✅ 3/3 | ✅ 3/3 |
 | 去掉 barrier | ✅ | ✅ |
 
-### 1.7 对训练的影响
+### 1.7 上游状态（2026-12-14 查证）
+
+**GitHub 上游知道"猜错卡会挂"，但修的是另外几个入口，没动过"三条路径规则不一致"这件事：**
+
+| 上游动作 | 修了什么 | 和 1a 的关系 |
+| --- | --- | --- |
+| [PR #134617](https://github.com/pytorch/pytorch/pull/134617)（2024-08） | 改进 `barrier()` 的选卡优先级：bound device > `usedDeviceIdxs_` > `globalRank() % n` | 这是现在 `guessDeviceId()` 三层选择的来源，**没碰 P2P/集合** |
+| [Issue #178977](https://github.com/pytorch/pytorch/issues/178977) / [PR #182273](https://github.com/pytorch/pytorch/pull/182273)（2026） | `TORCH_DISTRIBUTED_DEBUG=DETAIL` 时 `device_id` 没透传到真实 PG | 修 wrapper 透传 |
+| [DeepSpeed #7266](https://github.com/deepspeedai/DeepSpeed/commit/ee286e53c8c394680a94ad6e469f037515ef6098) | DeepSpeed 自己绕坑：主动传 `device_id` | 下游规避 |
+
+**最新 main（`ea2ee65653d`）已经结构性重写，1a 在 main 上不会再静默死锁：**
+- `guessDeviceId()` **整个删除**，c10d 重组到 `c10d/nccl2/`
+- 换成 `NCCLBootstrap`：`device_.index() == -1` 时**仍然** `device_ = rank_ % device_count`（`NCCLBootstrap.cpp` L37-40，猜法没变）
+- **但猜完就存进 `device_` 成员，barrier / send / recv / allreduce 全部用同一个 `device_`**
+- 每个操作前过 `checkTensorDevice(tensor)`（18 处调用）+ `ensureInitialized` 里的 `TORCH_CHECK(device_.index() == device.index(), "ProcessGroupNCCL is bound to device ...")`
+
+**所以 main 上的行为是**：不设 device、张量落在卡 0、bootstrap 猜到卡 1 → **明确报错** `"ProcessGroupNCCL is bound to device cuda:1 but ... cuda:0"`，而不是静默跨卡死锁。
+
+**对 2.9.x 的影响**：我们跑的 2.9.0 / 2.9.1 还是旧结构，1a 在这些版本上**仍然存在**。上游重写后 2.9 不会再回合这个问题，所以规避（`set_device` / `device_id`）在 2.9 上是必须的。
+
+### 1.8 对训练的影响
 **不受影响**。ms-swift 入口 `megatron_lm_utils.py:73` 在 init 前调 `set_device(LOCAL_RANK)`。受影响的是绕过框架、跨机、先 `barrier()` 再 P2P、不设 device 的脚本。
 
 ---
@@ -173,14 +193,27 @@ e06d0:  push %rbp ...           ← 下一个函数从这里开始
 ### 3.2 现象
 **最小单元**：一次 `muMemAllocHost(1 MiB)` + 一次顺序 CPU 读（`ctypes.string_at`），15 秒。
 
-| 主机 | 驱动 | **CPU 读 1 MiB** | GPU 读 256 MiB |
-| --- | --- | ---: | ---: |
-| 33.20 | **3.3.8** | **373 MiB/s** | 52.9 GiB/s |
-| 33.21 / 33.23 | 3.3.10 | 45,000 MiB/s | 52 GiB/s |
+**2026-12-14 复核（三台 3.3.8，同机型、同 BIOS、同内核、同 dkms 版本号）：**
 
-**CPU 差 120 倍，GPU 三台完全一致。** 这就是 Socket 慢 130 倍的直接来源：Socket 路径是 CPU 搬数据，IB 路径是 GPU DMA。
+| 主机 | dkms 版本 | `mtgpu.ko` mtime | `mtgpu.ko` md5 | **CPU 读 1 MiB** | GPU 读 |
+| --- | --- | --- | --- | ---: | ---: |
+| 33.20 | `mtgpu/3.3.8-server` | **Oct 8** | `2b03c658…` | **363** | 52.8 |
+| 33.21 | `mtgpu/3.3.8-server` | **Dec 14 11:12** | `57d82821…` | **44,224** | 52.7 |
+| 33.23 | `mtgpu/3.3.8-server` | **Dec 14 11:13** | `38006781…` | **46,166** | 52.7 |
 
-> **纠正一处记录错误**：之前的驱动版本表把 33.21/33.23 标成 3.3.8、32.15 标成 3.3.10。用 `mthreads-gmi` 核对后：**33.20 是唯一的 3.3.8**，33.21/33.23/32.10 是 3.3.10，32.15 是 5.2.0。这个错误曾导致在 33.21 上测出"正常"、差点推翻结论。
+**同一个 `3.3.8-server`，三台三个不同的 `.ko` 构建。** 慢的那台是 10 月 8 日的旧构建；两台快的是**今天上午刚重编的**。
+
+### 3.2b 结论修正（2026-12-14）
+
+**之前"3.3.8 驱动有 bug"的说法不准确。** 准确的表述是：
+
+> **`mtgpu/3.3.8-server` 的一个旧 dkms 构建（33.20 上，Oct 8）有 host 内存 CPU 读慢的问题；同版本号下重新 dkms 构建的模块（33.21/33.23，Dec 14）没有这个问题。**
+
+- **不是版本号的问题**——`mthreads-gmi` 和 `dkms status` 看出来都是 `3.3.8-server`
+- **是构建的问题**——`srcversion` 相同（`5A3D23E4…`，源码一样），但 md5 不同
+- 这解释了之前的全部矛盾：昨天 33.21/33.23 先慢后快——中间被换了模块；33.20 一直慢——没换
+
+**最后一格 A/B 待做**：在 33.20 上 `dkms remove && dkms install mtgpu` 后重测。这需要卸载内核模块，**会中断 33.20 上正在跑的 `build_rc5_mccl` 容器（不是我们的）**，所以没做。这是给驱动团队的最小复现：**同一台机器，换 `mtgpu.ko` 构建，CPU 读 363 → 44,000**。
 
 ### 3.3 定位过程：逐层排除"为什么慢"
 
@@ -219,9 +252,9 @@ e06d0:  push %rbp ...           ← 下一个函数从这里开始
 
 | # | 问题 | 归属 | 定位深度 | 规避 | 交付物 |
 | --- | --- | --- | --- | --- | --- |
-| 1a | barrier 后跨机 P2P 死锁 | **PyTorch** | 源码行 L5107/L3947/L3560 | `set_device(LOCAL_RANK)` | `bugpack/ISSUE_pytorch.md` |
+| 1a | barrier 后跨机 P2P 死锁 | **PyTorch** | 源码行 L5107/L3947/L3560；**main 已重构为报错** | `set_device(LOCAL_RANK)` | `bugpack/ISSUE_pytorch.md` |
 | 1b | 8 进程/节点 stack smashing | **MCCL** | `graph/topo.cc` `mcclTopoEnhance2ndNic` | mpirun + mccl-test | `issue1_roce_multirank/STATUS_1b.md` |
-| 2 | 3.3.8 主机内存 CPU 读慢 | **驱动** | 最小单元 + 逐层排除 | 不用 3.3.8 | `issue2_hostmem_read/ISSUE_driver_338.md` |
+| 2 | 3.3.8 主机内存 CPU 读慢 | **驱动（特定 mtgpu.ko 构建）** | 最小单元 + 定位到 `.ko` 构建；最后一格 A/B 需换模块 | 换新构建 | `issue2_hostmem_read/ISSUE_driver_338.md` |
 | 3 | 冷启动超时 | — | **撤回** | — | — |
 
 ---
