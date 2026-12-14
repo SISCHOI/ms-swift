@@ -7,7 +7,7 @@ set -u
 NR=${node_rank:?}; PORT=${PORT:-29871}
 MASTER=$( [ "$NR" = 0 ] && echo 10.20.35.30 || echo 10.20.35.31 ); MASTER=10.20.35.30
 D=/tmp/issue1b; mkdir -p $D; cd $D
-IMG=$(docker images --format '{{.Repository}}:{{.Tag}}' | grep -m1 'musa4.3.10-torch2.9.0.post1' | grep -v joybuilder)
+IMG=$(docker images --format '{{.Repository}}:{{.Tag}}' | grep 'musa4.3.10-torch2.9.0.post1' | grep -v -E 'joybuilder|<none>' | head -n1)
 # pick the first 400G RoCE device as HCA unless given
 HCA=${HCA:-$(for d in /sys/class/infiniband/mlx5_*; do [ "$(cat $d/ports/1/rate 2>/dev/null | awk '{print $1}')" = 400 ] && basename $d && break; done)}
 echo "host=$(hostname) img=$IMG hca=$HCA:$NR master=$MASTER port=$PORT"
